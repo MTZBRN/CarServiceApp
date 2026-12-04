@@ -45,12 +45,15 @@ procedure before requesting another run.
    verified host key. The fixed GitHub mirror must be able to fetch
    `refs/heads/main`, and the server’s separate read-only Actions credential
    must be able to verify Workshop CI.
-4. Review the first current, CI-green `main` tip and explicitly authorize
+4. If TEST still carries 14 migrations, complete the separately approved
+   [one-time upgrade and acceptance](ACCEPT-UPGRADE-ACTIVATE.md) with both
+   gates closed. Review the first current, CI-green `main` tip and explicitly authorize
    standing TEST deployment under the policy below. Once the recovery and
    environment checks are complete, open the server marker and set
    `TEST_DEPLOY_ENABLED` to `true` under that authorization. If the first
    successful CI run completed with the gates closed, rerun **Workshop CI**
-   for that original push while it is still the tip.
+   for that original push while it is still the tip only if that revision has
+   no healthy deployment journal. Otherwise observe the next eligible push.
 
 ## Standing TEST policy
 

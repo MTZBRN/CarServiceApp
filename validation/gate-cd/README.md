@@ -16,15 +16,15 @@ All original manifest SHA-256 hashes AND byte counts were checked directly in ea
 ZIP before extraction/use, then checked again after extraction. Current manifests
 are themselves pinned by `verify_candidate.py`: C is
 `ce361e711664360d6f5a1cac5abb6aa668acbb4387e1beff7a38fb3770f1ae19` (updated test inventory), D is
-`79aab6eb82fe6c640bd24de151433d7ba860d1e6f7ea373a97a017d2ff822dcb`.
+`2c6e7c9199c9c35bf9478e1bf68e80a3038a14b5140f68eeb7b6df5ba792810f`.
 Git attributes disable byte conversion in both candidate directories.
 
 **Current C-copy comparison: no differences.** C `gate-c.py` and the dependency in D
 are byte-for-byte identical: 33269 bytes, SHA-256
 `d36ab9b02f83fe3b90a9c2c2a9a02681eaf69f849d9c7c46a620f20e6e959b95`.
 Both C copies include the separate TTY read/write fix from PR #24. Gate D pins the corrected C bytes.
-The corrected D `gate-d.py` is 33802 bytes, SHA-256
-`938c879c7c6b360e68d715098260522795f7657effab860a963cd0ada0ee9caf`.
+The corrected D `gate-d.py` is 35918 bytes, SHA-256
+`1772d63fc79169d759fe4aea462ee3f43baeb7bab4f14786af94d724c7fc7109`.
 The D fixture helper remains SHA-256
 `90ddda01a6aba871c10441900506889d819571069d03f2d764c867ca9940f2dc`.
 Candidate corrections and their fingerprint changes are explicitly documented in
@@ -58,13 +58,13 @@ No VPS was contacted or server path inspected.
 | File | Bytes |
 | --- | ---: |
 | `FILE-FINGERPRINTS.txt` | 1044 |
-| `OPERATOR.md` | 23613 |
+| `OPERATOR.md` | 24058 |
 | `gate-c.py` | 33269 |
-| `gate-d.py` | 33802 |
+| `gate-d.py` | 35918 |
 | `ops_storage.fixture.py` | 13686 |
-| `test_gate_d.py` | 18178 |
+| `test_gate_d.py` | 24082 |
 | `cutover.template.json` | 694 |
-| `accept.template.json` | 866 |
+| `accept.template.json` | 939 |
 | `acceptance-evidence.template.json` | 343 |
 | `old-path-recover.template.json` | 889 |
 | `forward-capture.template.json` | 848 |

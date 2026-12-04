@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
-"""Installed, root-owned TEST deploy entry point. Its only input is one SHA on stdin."""
+"""Root-owned TEST deploy entry point and explicit console-only 14-to-15 upgrade."""
+import datetime as dt
 import hashlib
 import http.client
 import ipaddress
@@ -13,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 import uuid
-from contextlib import closing
+from contextlib import closing, contextmanager
 
 # Installed beside the reviewed ops_storage module; never import from the release checkout.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -21,6 +22,8 @@ import ops_storage as storage
 
 RELEASE_BRANCH = "main"
 MIGRATIONS_PATH = "Backend/CarServiceShop/CarServiceShop/Migrations"
+SESSION_BASELINE = "20261109094536_AddWorkshopSessions"
+WORKSHEET_UPGRADE = "20261110110646_AddWorksheetVisitAndCompanySnapshot"
 PROJECT = "carserviceapp-test"
 NETWORK = PROJECT + "_workshop"
 STORAGE_LAYOUT = "test-root-v1"
@@ -216,8 +219,8 @@ def containers():
     return result
 
 
-def migration_state():
-    with closing(storage.readonly(DB)) as con:
+def migration_state(db=None):
+    with closing(storage.readonly(DB if db is None else db)) as con:
         return [row[0] for row in con.execute('SELECT MigrationId FROM __EFMigrationsHistory ORDER BY MigrationId')]
 
 
@@ -298,6 +301,10 @@ def check_release(git, sha, policy_path, policy, frozen):
             "TEST continuous policy changed")
     check_gate_d_acceptance(policy)
     validate_configuration_approval(policy, frozen)
+    check_source(git, sha, policy)
+
+
+def check_source(git, sha, policy):
     ref = "refs/heads/" + RELEASE_BRANCH
     tracking = "refs/remotes/origin/" + RELEASE_BRANCH
     run(*git,"fetch","--no-tags","origin",f"+{ref}:{tracking}")
@@ -308,6 +315,89 @@ def check_release(git, sha, policy_path, policy, frozen):
             "migration sources changed; separate TEST review required")
     check_migration_inventory(git, tree, policy["migrations"])
     check_ci(sha)
+
+
+def read_upgrade_policy(path, digest):
+    require(re.fullmatch(r"[0-9a-f]{64}", digest), "manual upgrade approval digest required")
+    trusted(path, private=True)
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as source:
+        info = os.fstat(source.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and
+                info.st_uid == info.st_gid == 0 and stat.S_IMODE(info.st_mode) == 0o600
+                and 0 < info.st_size <= 65536, "unsafe manual upgrade approval")
+        raw = source.read(65537)
+    require(len(raw) <= 65536 and hashlib.sha256(raw).hexdigest() == digest,
+            "manual upgrade approval changed")
+    return validate_upgrade_policy(json.loads(raw))
+
+
+def validate_upgrade_policy(policy):
+    require(isinstance(policy, dict) and policy.get("operation") == "test-upgrade-14-to-15" and policy.get("approved") is True
+            and policy.get("branch") == RELEASE_BRANCH and policy.get("storage_layout") == STORAGE_LAYOUT
+            and all(policy.get(k) is True for k in ("github_gate_disabled", "ingress_closed",
+                    "custody_continuous", "recovery_ready")), "manual upgrade prerequisites not approved")
+    require(all(isinstance(policy.get(k), str) and policy[k].strip()
+                for k in ("decision_reference", "decision_maker", "recovery_reference")),
+            "manual upgrade decision or recovery reference missing")
+    for key in ("gate_d_acceptance_sha256", "compose_sha256", "frozen_compose_sha256",
+                "env_sha256", "recovery_sha256"):
+        require(isinstance(policy.get(key), str) and re.fullmatch(r"[0-9a-f]{64}", policy[key]),
+                "invalid manual upgrade fingerprint")
+    require(all(isinstance(policy.get(key), str) and SHA.fullmatch(policy[key])
+                for key in ("revision", "migrations_tree")), "invalid manual upgrade revision or tree")
+    before, after = policy.get("before_migrations"), policy.get("migrations")
+    require(isinstance(before, list) and len(before) == 14 and
+            all(isinstance(item, str) and re.fullmatch(r"[0-9]{14}_[A-Za-z0-9_]+", item) for item in before)
+            and before == sorted(set(before)) and before[-1] == SESSION_BASELINE
+            and after == before + [WORKSHEET_UPGRADE], "manual migration history is not the reviewed 14-to-15 extension")
+    ids = policy.get("current_ids")
+    require(isinstance(ids, dict) and set(ids) == set(SERVICES) and
+            all(isinstance(x, str) and re.fullmatch(r"[0-9a-f]{64}", x) for x in ids.values())
+            and len(set(ids.values())) == 2, "manual upgrade current IDs required")
+    require(type(policy.get("max_upload_bytes")) is int and policy["max_upload_bytes"] > 0,
+            "manual upgrade restore bound required")
+    start, end = (dt.datetime.fromisoformat(policy[key]) for key in ("window_start_utc", "window_end_utc"))
+    require(start.utcoffset() == end.utcoffset() == dt.timedelta(0)
+            and start <= dt.datetime.now(dt.UTC) < end, "manual upgrade is outside its approved UTC window")
+    return policy
+
+
+def check_upgrade_gates():
+    require(not os.path.lexists(ETC / "actions-enabled"), "automatic TEST gate must stay disabled")
+
+
+def check_upgrade_release(git, sha, path, digest, policy, frozen):
+    check_upgrade_gates()
+    require(read_upgrade_policy(path, digest) == policy and policy["revision"] == sha,
+            "manual upgrade release or approval changed")
+    check_gate_d_acceptance(policy)
+    accepted = json.loads((STATE / "gate-d" / "accepted-authority.json").read_text())
+    require(accepted.get("ids") == policy["current_ids"], "manual upgrade IDs differ from accepted Gate D")
+    recovery = Path(policy["recovery_reference"])
+    require(recovery.is_absolute(), "manual recovery reference must be absolute")
+    trusted(recovery, private=True)
+    require(recovery.is_file() and recovery.stat().st_nlink == 1
+            and storage.digest(recovery) == policy["recovery_sha256"], "manual recovery reference changed")
+    validate_configuration_approval(policy, frozen)
+    check_source(git, sha, policy)
+
+
+@contextmanager
+def gate_operation_lock():
+    import fcntl
+    lock = STATE / "gate-c-operation.lock"
+    trusted(STATE, private=True)
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                and info.st_uid == info.st_gid == 0 and stat.S_IMODE(info.st_mode) == 0o600,
+                "unsafe Gate C/D operation lock")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
 
 
 def check_not_deployed(sha):
@@ -369,26 +459,33 @@ def validate_configuration_approval(policy, frozen):
             and storage.digest(ENV_FILE) == policy["env_sha256"], "configuration approval mismatch")
 
 
-def deploy(sha):
+def deploy(sha, *, upgrade_digest=None):
     import fcntl
     require(os.geteuid() == 0 and sys.version_info >= (3,12), "requires installed root runtime, Python 3.12+")
     os.umask(0o077)
-    check_activation()
+    manual = upgrade_digest is not None
+    (check_upgrade_gates if manual else check_activation)()
     preflight()
     trusted(ETC)
     for p in (STATE, STATE/"home", REPO, BACKUPS, ENV_FILE):
         trusted(p, private=True)
     trusted(BASE)
-    policy_path = ETC / "continuous-policy.json"
+    policy_path = ETC / ("upgrade-14-to-15-approved.json" if manual else "continuous-policy.json")
     frozen = ETC / "docker-compose.test.yml"
-    policy = read_continuous_policy(policy_path)
-    with (STATE / "deploy.lock").open("a") as lock:
+    policy = read_upgrade_policy(policy_path, upgrade_digest) if manual else read_continuous_policy(policy_path)
+    def admit(git):
+        if manual:
+            check_upgrade_release(git, sha, policy_path, upgrade_digest, policy, frozen)
+        else:
+            check_release(git, sha, policy_path, policy, frozen)
+
+    with gate_operation_lock(), (STATE / "deploy.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
         active = STATE / "in-progress"
         require(not active.exists(), "unfinished deployment requires local operator")
         git = ["git","--git-dir",str(REPO)]
         require(run(*git,"remote","get-url","origin") == "https://github.com/MTZBRN/CarServiceApp.git", "unexpected source")
-        check_release(git, sha, policy_path, policy, frozen)
+        admit(git)
         check_not_deployed(sha)
         run_id = uuid.uuid4().hex
         tag = sha + "-" + run_id
@@ -403,12 +500,18 @@ def deploy(sha):
         validate_model(model,tag)
         check_mount_layout()
         previous = containers()
+        if manual:
+            require({name: row["id"] for name, row in previous.items()} == policy["current_ids"],
+                    "manual upgrade target identities changed")
         require(all(c["status"] == "running" for c in previous.values()), "TEST baseline not running")
         smoke()
         for c in previous.values():
             require(run("docker","inspect","-f","{{.State.Health.Status}}",c["id"]) == "healthy",
                     "unhealthy baseline")
         record = {"revision":sha,"run":run_id,"previous":previous,"images":{}}
+        if manual:
+            record.update(operation="test-upgrade-14-to-15", approval_sha256=upgrade_digest,
+                          gate_d_acceptance_sha256=policy["gate_d_acceptance_sha256"])
         journal = STATE / (run_id+".json")
         def checkpoint(stage):
             record["stage"] = stage
@@ -434,20 +537,30 @@ def deploy(sha):
         current = containers()
         require(all(current[n]["id"] == c["id"] and current[n]["status"] == "running"
                     for n,c in previous.items()), "TEST changed during build")
-        check_release(git, sha, policy_path, policy, frozen)
+        admit(git)
         checkpoint("stopping")
         for name in ("frontend","backend"):
             run("docker","stop","--time","45",previous[name]["id"])
         stopped = containers()
         require(all(c["status"] == "exited" and c["id"] == previous[n]["id"] for n,c in stopped.items()), "writers not stopped")
         protect_storage()
-        record["before_migrations"] = verify_migration_history(policy["migrations"])
+        record["before_migrations"] = verify_migration_history(
+            policy["before_migrations"] if manual else policy["migrations"])
         checkpoint("backing-up")
         backup = storage.backup(DB,UPLOADS,BACKUPS,quiesced=True)
         record["backup"] = str(backup)
         checkpoint("verifying-backup")
         with tempfile.TemporaryDirectory(prefix="carservice-test-verify-",dir="/var/tmp") as tmp:
-            storage.restore_test(backup,Path(tmp)/"carserviceapp-restore-test-pair")
+            scratch = Path(tmp)/"carserviceapp-restore-test-pair"
+            if manual:
+                storage.restore_test(backup, scratch, max_upload_bytes=policy["max_upload_bytes"])
+            else:
+                storage.restore_test(backup, scratch)
+            if manual:
+                require(migration_state(scratch/"data/app.db") == record["before_migrations"],
+                        "restored before-upgrade migration history mismatch")
+        if manual:
+            admit(git)
         checkpoint("starting-backend")
         dc("up","-d","--no-build","--pull","never","--no-deps","--wait","--wait-timeout","180","backend",timeout=240)
         require(containers()["backend"]["image"] == record["images"]["backend"], "unexpected backend image")
@@ -456,20 +569,32 @@ def deploy(sha):
         after = storage.database_info(DB)
         require(all(after.get(table) == count for table,count in before.items() if table != "__EFMigrationsHistory"),
                 "existing business table counts changed during migration")
+        if manual:
+            require(storage.inventory(UPLOADS) == json.loads((backup / "manifest.json").read_text())["uploads"],
+                    "uploads changed during migration")
+            check_upgrade_gates()
+            require(read_upgrade_policy(policy_path, upgrade_digest) == policy,
+                    "manual upgrade approval changed before frontend")
         checkpoint("starting-frontend")
         dc("up","-d","--no-build","--pull","never","--no-deps","--wait","--wait-timeout","180","frontend",timeout=240)
         running = containers()
         require(all(c["status"] == "running" and c["image"] == record["images"][n] for n,c in running.items()),
                 "running revision mismatch")
         smoke()
+        record["after_migrations"] = policy["migrations"]
         checkpoint("healthy")
         active.unlink()
 
 
 if __name__ == "__main__":
     try:
-        require(len(sys.argv) == 1, "no command-line arguments accepted")
-        deploy(revision_from(sys.stdin.read(42)))
+        if len(sys.argv) == 1:
+            deploy(revision_from(sys.stdin.read(42)))
+        else:
+            require(len(sys.argv) == 4 and sys.argv[1] == "--manual-14-to-15"
+                    and os.geteuid() == 0 and os.isatty(0) and os.isatty(2),
+                    "manual TEST upgrade requires the authorized root console")
+            deploy(revision_from(sys.argv[2] + "\n"), upgrade_digest=sys.argv[3])
     except Exception as exc:
         # Child process messages, configuration and paths may contain credentials or customer data.
         reason = str(exc) if isinstance(exc,Refused) else type(exc).__name__

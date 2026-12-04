@@ -35,4 +35,4 @@ jobs:
         run: |
           python -m pip install pypdf==6.21.4
           npx --no-install playwright install --with-deps chromium
-          npx --no-install playwright test worksheet-pdf.spec.ts stage2b.spec.ts stage3a.spec.ts stage26.spec.ts --grep-invert 'visual review|responsive' --reporter=list
+          npx --no-install playwright test worksheet-pdf.spec.ts idle-session.spec.ts profile-image-privacy.spec.ts stage2b.spec.ts stage3a.spec.ts stage26.spec.ts --grep-invert 'visual review|responsive' --reporter=list

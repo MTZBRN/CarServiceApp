@@ -1,4 +1,5 @@
 """Exercise the installed main revision contract without network or Docker."""
+import datetime as dt
 import json
 from pathlib import Path
 import sys
@@ -22,6 +23,42 @@ POLICY = {
 
 
 class MainDeploymentTests(unittest.TestCase):
+    def test_manual_upgrade_only_allows_the_reviewed_extension_and_window(self):
+        now = dt.datetime.now(dt.UTC)
+        prior = [f"202601{i:02d}000000_Fictional" for i in range(1, 14)] + [deploy.SESSION_BASELINE]
+        approval = dict(POLICY, operation="test-upgrade-14-to-15", approved=True, revision=SHA,
+                        github_gate_disabled=True, ingress_closed=True, custody_continuous=True,
+                        recovery_ready=True, decision_reference="fixture", decision_maker="fixture",
+                        recovery_reference="/fictional/recovery", recovery_sha256="e"*64,
+                        max_upload_bytes=4096, before_migrations=prior,
+                        migrations=prior + [deploy.WORKSHEET_UPGRADE],
+                        current_ids={"backend": "b"*64, "frontend": "c"*64},
+                        window_start_utc=(now-dt.timedelta(minutes=1)).isoformat(),
+                        window_end_utc=(now+dt.timedelta(minutes=1)).isoformat())
+        self.assertEqual(deploy.validate_upgrade_policy(approval), approval)
+        for change in ({"approved": False}, {"github_gate_disabled": False},
+                       {"migrations": prior}, {"migrations": prior + ["20261201000000_Other"]},
+                       {"before_migrations": prior[1:]}, {"window_end_utc": "2020-01-01T00:00:00Z"}):
+            with self.subTest(change=change), self.assertRaises(deploy.Refused):
+                deploy.validate_upgrade_policy(dict(approval, **change))
+
+    def test_manual_upgrade_refuses_open_automatic_gate_or_wrong_accepted_ids(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root/"actions-enabled").touch()
+            with patch.object(deploy, "ETC", root), patch.object(deploy, "run") as command:
+                with self.assertRaisesRegex(deploy.Refused, "automatic TEST gate"):
+                    deploy.check_upgrade_release(["git"], SHA, root/"approval", "a"*64, POLICY, root/"frozen")
+                command.assert_not_called()
+            (root/"actions-enabled").unlink()
+            policy = dict(POLICY, revision=SHA, current_ids={"backend": "a"*64, "frontend": "b"*64})
+            with patch.object(deploy, "ETC", root), patch.object(deploy, "check_gate_d_acceptance"), \
+                 patch.object(deploy, "read_upgrade_policy", return_value=policy), \
+                 patch.object(Path, "read_text", return_value='{"ids":{}}'), patch.object(deploy, "run") as command:
+                with self.assertRaisesRegex(deploy.Refused, "IDs differ"):
+                    deploy.check_upgrade_release(["git"], SHA, root/"approval", "a"*64, policy, root/"frozen")
+                command.assert_not_called()
+
     def test_standing_policy_allows_successive_tips_but_rejects_stale_tip_or_changed_tree(self):
         for sha, current, tree, allowed in (
             (SHA, SHA, TREE, True),
