@@ -1,9 +1,9 @@
 # Corrected Gate C and independent recovery — NOT APPROVED FOR VPS EXECUTION
 
-`gate-c.py`: **33,241 bytes**, SHA256:
+`gate-c.py`: **33,269 bytes**, SHA256:
 
 ```text
-a0fae6538c6b64e4160041c274cc4f8662e38e93b677504f867026f0f8208989
+d36ab9b02f83fe3b90a9c2c2a9a02681eaf69f849d9c7c46a620f20e6e959b95
 ```
 
 This replaces the older 23,274-byte script with fingerprint `5b235d7822f336873f602ca29e24ccb9a747cdd7f42b07afee55914e3f942686`. Do not use the older launcher. These corrections do not authorize execution. Both approval templates remain unapproved. No VPS, shared Docker daemon or application data was accessed during this correction.
@@ -82,23 +82,23 @@ No reviewed TEST ingress mechanism was supplied. Its exact closure/verification/
 
 ## Windows PowerShell → gta-test → interactive sudo
 
-Only after complete review/readiness and Gate C approval, download the exact LF script and fill/review the separate approval. Do not overwrite an earlier remote candidate. Transfer only operator files to the SSH operator's home:
+Only after complete review/readiness and Gate C approval, download the exact LF script and fill/review the separate approval. Use a fresh approval and UTC window tied to the corrected script and new isolated evidence. The verified private inputs may be reused after checking their existing fingerprints and confirming current TEST identities and custody. Preserve the failed-attempt approval, logs and operation lock. Confirm the previous attempt left no execution journal or partial destinations before approving a fresh run. If it did, follow the incident and independently approved recovery procedure. Do not overwrite an earlier remote candidate. Transfer only operator files to the SSH operator's home:
 
 ```powershell
 $gateScript = Join-Path (Get-Location) 'gate-c.py'
 $gateApproval = Join-Path (Get-Location) 'gate-c-approved.json'
-$expected = 'a0fae6538c6b64e4160041c274cc4f8662e38e93b677504f867026f0f8208989'
+$expected = 'd36ab9b02f83fe3b90a9c2c2a9a02681eaf69f849d9c7c46a620f20e6e959b95'
 if ((Get-FileHash -LiteralPath $gateScript -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) {
     throw 'STOP: script fingerprint mismatch'
 }
-if ((Get-Item -LiteralPath $gateScript).Length -ne 33241) { throw 'STOP: script length mismatch' }
+if ((Get-Item -LiteralPath $gateScript).Length -ne 33269) { throw 'STOP: script length mismatch' }
 $approvalHash = (Get-FileHash -LiteralPath $gateApproval -Algorithm SHA256).Hash.ToLowerInvariant()
 Write-Output "Reviewed Gate C approval SHA256: $approvalHash"
-ssh -o BatchMode=yes gta-test 'test ! -e "$HOME/gate-c-a0fae653.py" && test ! -L "$HOME/gate-c-a0fae653.py" && test ! -e "$HOME/gate-c-approved-v2.json" && test ! -L "$HOME/gate-c-approved-v2.json"'
+ssh -o BatchMode=yes gta-test 'test ! -e "$HOME/gate-c-d36ab9b0.py" && test ! -L "$HOME/gate-c-d36ab9b0.py" && test ! -e "$HOME/gate-c-approved-d36ab9b0.json" && test ! -L "$HOME/gate-c-approved-d36ab9b0.json"'
 if ($LASTEXITCODE -ne 0) { throw 'STOP: remote collision or SSH error' }
-scp -o BatchMode=yes $gateScript 'gta-test:gate-c-a0fae653.py'
+scp -o BatchMode=yes $gateScript 'gta-test:gate-c-d36ab9b0.py'
 if ($LASTEXITCODE -ne 0) { throw 'STOP: script transfer failed' }
-scp -o BatchMode=yes $gateApproval 'gta-test:gate-c-approved-v2.json'
+scp -o BatchMode=yes $gateApproval 'gta-test:gate-c-approved-d36ab9b0.json'
 if ($LASTEXITCODE -ne 0) { throw 'STOP: approval transfer failed' }
 ssh -tt -o BatchMode=yes gta-test
 ```
@@ -113,16 +113,16 @@ path = sys.argv[1]
 fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
 with os.fdopen(fd, "rb") as f:
     s = os.fstat(f.fileno())
-    if not stat.S_ISREG(s.st_mode) or s.st_nlink != 1 or s.st_size != 33241:
+    if not stat.S_ISREG(s.st_mode) or s.st_nlink != 1 or s.st_size != 33269:
         sys.exit("STOP: invalid script file")
     code = f.read(65537)
-expected = "a0fae6538c6b64e4160041c274cc4f8662e38e93b677504f867026f0f8208989"
+expected = "d36ab9b02f83fe3b90a9c2c2a9a02681eaf69f849d9c7c46a620f20e6e959b95"
 if hashlib.sha256(code).hexdigest() != expected:
     sys.exit("STOP: script fingerprint mismatch")
 sys.argv = [path] + sys.argv[2:]
 exec(compile(code, path, "exec"), {"__name__": "__main__", "__file__": path,
      "__verified_script_sha256__": expected})
-' "$HOME/gate-c-a0fae653.py" "$@"
+' "$HOME/gate-c-d36ab9b0.py" "$@"
 }
 ```
 
@@ -131,7 +131,7 @@ Paste the reviewed approval hash printed in Windows, not a newly accepted hash o
 ```sh
 printf 'Reviewed Gate C approval SHA256 from Windows: '
 IFS= read -r gate_c_approval_hash
-gate_c_operator run --approval "$HOME/gate-c-approved-v2.json" --approval-sha256 "$gate_c_approval_hash"
+gate_c_operator run --approval "$HOME/gate-c-approved-d36ab9b0.json" --approval-sha256 "$gate_c_approval_hash"
 gate_c_result=$?
 printf 'Gate C exit code: %s\n' "$gate_c_result"
 ```
