@@ -14,6 +14,10 @@ archived transcripts for the cutover window and the protected metadata records.
 Use original before/after records, or complete dated audit records that cover
 the comparison. Current uptime, current absence of separate PROD containers,
 or incomplete retained Docker events cannot prove historical equality.
+Record the current observation time and protected service IDs, image IDs,
+restart counts, state, storage and network attachments, and listener checks
+using read-only metadata. Check that the exact TEST storage leaves and
+network have no protected consumers. Keep the evidence private.
 
 If equality remains unverified, record the search, window, scope, missing
 fields, current read-only isolation evidence, and residual risk. The authorized
@@ -67,6 +71,16 @@ Keep the forced SSH sudo rule limited to **no arguments**. The manual upgrade
 is a different invocation requiring an authorized root terminal, an explicit
 operation flag, and a separate approval digest.
 
+After checking the staged files against the reviewed Git objects, install
+them from the same private staging directory and run the installed preflight.
+
+```sh
+stage=/root/carservice-test-preparation
+install -o root -g root -m 0755 "$stage/test_deploy.py" /usr/local/sbin/carservice-test-deploy
+install -o root -g root -m 0755 "$stage/ssh-gate" /usr/local/sbin/carservice-test-ssh-gate
+/usr/bin/python3 -I -B /usr/local/sbin/carservice-test-preflight
+```
+
 Confirm TEST ingress closure, custody, recovery capacity and no competing
 writers/automation. Review incident recovery and record it as a private
 fingerprinted reference. Review the upload restore limit. Populate
@@ -90,6 +104,8 @@ keys, existing table counts and upload inventory before starting the frontend
 and checking exact image IDs, health and HTTP smoke. Ingress remains under
 operator custody. Review the private journal, backup and smoke, and verify
 authenticated TEST workflows and preserved data before accepting this release.
+Any sidecar created by the quiesced backup must be a new regular root-owned
+file. Only those sidecars receive the TEST application UID/GID before startup.
 
 ## 3. Recover only under a separate incident decision
 
@@ -106,6 +122,18 @@ and use separately approved forward repair. Review recovery and establish
 healthy TEST before any journal disposition or reopening. Keep both gates
 closed throughout.
 
+The read-only recovery rehearsal re-verifies the journaled pair in a new
+scratch directory. It does not publish or start the restored copy.
+
+```sh
+umask 077
+scratch_parent=$(mktemp -d /var/tmp/carservice-test-recovery.XXXXXXXX)
+/usr/bin/python3 -I -B /usr/local/sbin/ops_storage.py restore-test \
+  --backup "$reviewed_backup_pair" \
+  --target "$scratch_parent/carserviceapp-restore-test-recovery" \
+  --max-upload-bytes "$reviewed_max_upload_bytes"
+```
+
 ## 4. Authorize standing TEST deployment
 
 After accepting the 15-migration release, follow [MAIN-ACTIVATION.md](MAIN-ACTIVATION.md).
@@ -118,7 +146,20 @@ removing a per-run isolated TEST reviewer requirement or opening both gates.
 
 Once separately approved, the operator creates the root-owned server
 `actions-enabled` marker and sets repository `TEST_DEPLOY_ENABLED=true`
-through the authorized administration channel. Observe the first eligible
+from an authenticated GitHub administration session. With the GitHub gate
+still closed, the operator runs the server command on the VPS.
+
+```sh
+(set -C; umask 077; : > /etc/carservice-test-deploy/actions-enabled)
+```
+
+Then set the repository variable from the authorized administration session.
+
+```sh
+gh variable set TEST_DEPLOY_ENABLED --repo MTZBRN/CarServiceApp --body true
+```
+
+Observe the first eligible
 push CI and deployment. The upgrade journal already records the migrated
 revision as healthy, so a replay of that revision must refuse. Later current
 protected `main` revisions with matching migration history and green CI can

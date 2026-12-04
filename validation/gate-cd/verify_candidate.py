@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 
 CANDIDATE = Path(__file__).resolve().parents[1] / 'carservice-gate-d'
-MANIFEST_SHA256 = '2c6e7c9199c9c35bf9478e1bf68e80a3038a14b5140f68eeb7b6df5ba792810f'
+MANIFEST_SHA256 = 'afeb03af6c5a95fe5ffee803d60d478bd343695674a1a68e2eda6c57dcf2667d'
 
 
 def verify_package(directory, manifest_sha256, count):

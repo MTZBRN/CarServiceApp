@@ -392,7 +392,7 @@ class ProtectedAcceptanceTests(unittest.TestCase):
                  required_checks_accepted=True)
         fallback = self.d.reference.side_effect
         self.d.reference.side_effect = lambda a, k: json.dumps(evidence).encode() if k == 'acceptance_evidence' else fallback(a, k)
-        self.d.root_checks = self.d.pair = self.d.log = Mock()
+        self.d.root_checks, self.d.pair, self.d.log = Mock(), Mock(), Mock()
         self.c.storage_module = self.c.trusted = self.c.confirm = self.c.new_dir = self.c.absent = Mock()
         self.c.record_json = Mock(side_effect=lambda path: {
             'authorization.json': {'sha256': self.original}, 'current-ids.json': self.ids,

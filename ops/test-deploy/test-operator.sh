@@ -10,7 +10,7 @@ state=/var/lib/carservice-test-deploy
 stage=/root/carservice-test-preparation
 gate_c=d36ab9b02f83fe3b90a9c2c2a9a02681eaf69f849d9c7c46a620f20e6e959b95
 gate_d=1772d63fc79169d759fe4aea462ee3f43baeb7bab4f14786af94d724c7fc7109
-deploy=1d4631aafa09859b9a558b0f89a2e077d59c6913070bdf3647b2cd89a8c672b2
+deploy=c27d395f677b7b2370d0f57a153474f0152bb7449f06c52b3f2a5c546cdefe86
 gate_d_bytes=35918
 
 [[ ! -e "$etc/actions-enabled" && ! -L "$etc/actions-enabled" ]] ||

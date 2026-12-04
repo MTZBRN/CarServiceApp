@@ -16,7 +16,7 @@ All original manifest SHA-256 hashes AND byte counts were checked directly in ea
 ZIP before extraction/use, then checked again after extraction. Current manifests
 are themselves pinned by `verify_candidate.py`: C is
 `ce361e711664360d6f5a1cac5abb6aa668acbb4387e1beff7a38fb3770f1ae19` (updated test inventory), D is
-`2c6e7c9199c9c35bf9478e1bf68e80a3038a14b5140f68eeb7b6df5ba792810f`.
+`afeb03af6c5a95fe5ffee803d60d478bd343695674a1a68e2eda6c57dcf2667d`.
 Git attributes disable byte conversion in both candidate directories.
 
 **Current C-copy comparison: no differences.** C `gate-c.py` and the dependency in D
@@ -35,8 +35,7 @@ original ZIP hashes establish import provenance, not publisher authentication.
 
 Initial PR #19 inventory: no original C/D package was present in the workspace;
 D was imported in the first PR commit. C has now been supplied separately. The
-previous missing-package blocker is resolved. The current review worktree is
-`C:\CarServiceApp\gate-c-tty-confirm`, branch `fix/gate-c-tty-confirm` (PR #24).
+previous missing-package blocker is resolved. PR #24 introduced the TTY correction; the TEST preparation branch adds Gate D incident disposition coverage.
 No VPS was contacted or server path inspected.
 
 `validation/carservice-gate-c/` now contains:
@@ -62,7 +61,7 @@ No VPS was contacted or server path inspected.
 | `gate-c.py` | 33269 |
 | `gate-d.py` | 35918 |
 | `ops_storage.fixture.py` | 13686 |
-| `test_gate_d.py` | 24082 |
+| `test_gate_d.py` | 24096 |
 | `cutover.template.json` | 694 |
 | `accept.template.json` | 939 |
 | `acceptance-evidence.template.json` | 343 |
@@ -85,7 +84,7 @@ activation is used. This extends the PR's validation harness, not CI/CD architec
 After verifying both complete inventories and C-copy equality, it runs:
 
 1. Original `test_gate_c.py`: 34 unit tests (mocked Docker, fictional SQLite).
-2. `test_gate_d.py`: 36 unit tests (mocked lifecycle, real fictional
+2. `test_gate_d.py`: 39 unit tests (mocked lifecycle, real fictional
    SQLite/backup/restore/materialization). The added `test_owner_reader.py` runs
    10 root/UID-1654 regressions, including private ancestors, WAL/SHM, upload
    permission failures and sanitized errors, before Docker starts.

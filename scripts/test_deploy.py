@@ -439,6 +439,36 @@ def protect_storage():
                     "unsafe TEST storage entry")
 
 
+def adopt_backup_sidecars(absent):
+    # A root SQLite reader can create WAL/SHM even in read-only mode. Leave
+    # existing sidecars alone and admit only new regular files from this read.
+    for path in absent:
+        if not os.path.lexists(path):
+            continue
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            info = os.fstat(fd)
+            require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                    and info.st_uid == info.st_gid == 0, "unexpected TEST backup sidecar")
+            require(path.name.endswith("-shm") or info.st_size == 0, "unexpected nonempty new TEST WAL")
+            os.fchown(fd, 1654, 1654)
+            os.fchmod(fd, 0o600)
+        finally:
+            os.close(fd)
+
+
+def verify_backup(backup, before, max_upload_bytes=None):
+    with tempfile.TemporaryDirectory(prefix="carservice-test-verify-",
+                                     dir="/var/tmp" if os.name == "posix" else None) as tmp:
+        scratch = Path(tmp)/"carserviceapp-restore-test-pair"
+        if max_upload_bytes is None:
+            storage.restore_test(backup, scratch)
+        else:
+            storage.restore_test(backup, scratch, max_upload_bytes=max_upload_bytes)
+            require(migration_state(scratch/"data/app.db") == before,
+                    "restored before-upgrade migration history mismatch")
+
+
 def smoke():
     for path, expected in (("/",200),("/api/Auth/me",401)):
         with closing(http.client.HTTPConnection("127.0.0.1",5174,timeout=10)) as conn:
@@ -544,21 +574,15 @@ def deploy(sha, *, upgrade_digest=None):
         stopped = containers()
         require(all(c["status"] == "exited" and c["id"] == previous[n]["id"] for n,c in stopped.items()), "writers not stopped")
         protect_storage()
+        absent_sidecars = [p for suffix in ("-wal", "-shm") if not os.path.lexists(p := DB.with_name(DB.name + suffix))]
         record["before_migrations"] = verify_migration_history(
             policy["before_migrations"] if manual else policy["migrations"])
         checkpoint("backing-up")
         backup = storage.backup(DB,UPLOADS,BACKUPS,quiesced=True)
         record["backup"] = str(backup)
         checkpoint("verifying-backup")
-        with tempfile.TemporaryDirectory(prefix="carservice-test-verify-",dir="/var/tmp") as tmp:
-            scratch = Path(tmp)/"carserviceapp-restore-test-pair"
-            if manual:
-                storage.restore_test(backup, scratch, max_upload_bytes=policy["max_upload_bytes"])
-            else:
-                storage.restore_test(backup, scratch)
-            if manual:
-                require(migration_state(scratch/"data/app.db") == record["before_migrations"],
-                        "restored before-upgrade migration history mismatch")
+        verify_backup(backup, record["before_migrations"], policy["max_upload_bytes"] if manual else None)
+        adopt_backup_sidecars(absent_sidecars)
         if manual:
             admit(git)
         checkpoint("starting-backend")

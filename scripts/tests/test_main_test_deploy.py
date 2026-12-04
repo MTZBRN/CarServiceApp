@@ -2,6 +2,7 @@
 import datetime as dt
 import json
 from pathlib import Path
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -23,6 +24,29 @@ POLICY = {
 
 
 class MainDeploymentTests(unittest.TestCase):
+    def test_upgrade_verifies_real_backup_pair_and_refuses_altered_history_or_uploads(self):
+        baseline = [f"202601{i:02d}000000_Fictional" for i in range(1, 14)] + [deploy.SESSION_BASELINE]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            data, uploads = root / "data", root / "uploads"
+            data.mkdir()
+            uploads.mkdir()
+            db = data / "app.db"
+            with sqlite3.connect(db) as connection:
+                connection.execute("CREATE TABLE __EFMigrationsHistory(MigrationId TEXT PRIMARY KEY)")
+                connection.executemany("INSERT INTO __EFMigrationsHistory VALUES (?)",
+                                       [(migration,) for migration in baseline])
+            connection.close()
+            (uploads / "fictional.txt").write_bytes(b"fictional upload")
+            backup = deploy.storage.backup(db, uploads, root / "backup", quiesced=True)
+            deploy.verify_backup(backup, baseline, max_upload_bytes=4096)
+            with self.assertRaisesRegex(deploy.Refused, "restored before-upgrade migration history mismatch"):
+                deploy.verify_backup(backup, baseline[:-1], max_upload_bytes=4096)
+            with (backup / "uploads.tar.gz").open("ab") as archive:
+                archive.write(b"altered")
+            with self.assertRaises(ValueError):
+                deploy.verify_backup(backup, baseline, max_upload_bytes=4096)
+
     def test_manual_upgrade_only_allows_the_reviewed_extension_and_window(self):
         now = dt.datetime.now(dt.UTC)
         prior = [f"202601{i:02d}000000_Fictional" for i in range(1, 14)] + [deploy.SESSION_BASELINE]
