@@ -19,7 +19,7 @@ import sys
 import time
 import types
 
-C_HASH = 'a0fae6538c6b64e4160041c274cc4f8662e38e93b677504f867026f0f8208989'
+C_HASH = 'd36ab9b02f83fe3b90a9c2c2a9a02681eaf69f849d9c7c46a620f20e6e959b95'
 STATE = Path('/var/lib/carservice-test-deploy/gate-d')
 TARGET = Path('/srv/carserviceapp-test')
 OLD_DATA = Path('/opt/carserviceapp/test-data')

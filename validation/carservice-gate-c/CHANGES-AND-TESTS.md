@@ -2,6 +2,10 @@
 
 Status: local correction complete; NOT approved for VPS execution. No live VPS/Docker connection, container stop, source data read, migration, Gate D, deployment activation, package change, commit or PR was performed.
 
+## Interactive confirmation correction (PR #24)
+
+`/dev/tty` is opened with separate read and write handles. This avoids the seekable-stream requirement of `r+` and keeps the original exact-token refusal. The Linux PTY regression calls the real function with an exact token and an incorrect one. Evidence for earlier fingerprints remains historical.
+
 ## Corrections
 
 1. Recovery now requires a separately hashed JSON authorization with its own UTC validity window, approving decision-maker/authority, explicit safety attestations and tty approval. It binds the original Gate C approval fingerprint and is saved in a fresh exclusive root-private attempt journal before disruptive recovery actions. Original window expiration does not expire a valid new recovery authorization. Expired new authorizations still refuse. The verified launcher executes the same in-memory script bytes it authenticated.

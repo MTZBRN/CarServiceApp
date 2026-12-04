@@ -153,9 +153,9 @@ def write_new(path, value):
 
 
 def confirm(text, token):
-    with open('/dev/tty', 'r+') as terminal:
-        terminal.write(text + '\nType exactly: ' + token + '\n> ')
-        terminal.flush()
+    with open('/dev/tty', 'r') as terminal, open('/dev/tty', 'w') as prompt:
+        prompt.write(text + '\nType exactly: ' + token + '\n> ')
+        prompt.flush()
         need(terminal.readline().strip() == token, 'operator-refused')
 
 
