@@ -32,7 +32,7 @@ public class WorksheetPersistenceTests
         using var client = await host.SignedIn();
         AddVehicle(host);
         var job = await Body(await client.PostAsJsonAsync("/api/ServiceJobs",
-            new { vehicleId = 1, description = "Fixture", odometerKm = 0, powertrainCode = "cng" }));
+            new { vehicleId = 1, description = "Fixture", intake = new { fuelLevel = "Üres", photosTaken = false, estimatedNetCost = 0 }, odometerKm = 0, powertrainCode = "cng" }));
         var route = "/api/ServiceJobs/" + job.GetProperty("id");
         var blocked = await client.PutAsJsonAsync(route, new { version = job.GetProperty("version"), description = "Incomplete", isCompleted = true });
         Assert.Equal(HttpStatusCode.BadRequest, blocked.StatusCode);
@@ -44,6 +44,9 @@ public class WorksheetPersistenceTests
         Assert.Equal(job.GetProperty("version").GetString(), unchanged.GetProperty("version").GetString());
         job = await Body(await client.PutAsJsonAsync(route, new { version = job.GetProperty("version"), description = "Older client" }));
         Assert.Equal(0, job.GetProperty("odometerKm").GetInt32());
+        Assert.Equal("Üres", job.GetProperty("intake").GetProperty("fuelLevel").GetString());
+        Assert.False(job.GetProperty("intake").GetProperty("photosTaken").GetBoolean());
+        Assert.Equal(0, job.GetProperty("intake").GetProperty("estimatedNetCost").GetInt32());
         Assert.Equal("cng", job.GetProperty("powertrainCode").GetString());
         foreach (var code in new[] { "petrol", "diesel", "hybrid", "electric", "lpg", "cng", "other" })
         {
@@ -51,7 +54,7 @@ public class WorksheetPersistenceTests
             Assert.Equal(code, job.GetProperty("powertrainCode").GetString());
             Assert.Equal(123456, job.GetProperty("odometerKm").GetInt32());
         }
-        foreach (var invalid in new object[] { new { odometerKm = -1 }, new { odometerKm = 1.5 }, new { odometerKm = 2147483648L }, new { powertrainCode = "unknown" } })
+        foreach (var invalid in new object[] { new { odometerKm = -1 }, new { odometerKm = 1.5 }, new { odometerKm = 2147483648L }, new { powertrainCode = "unknown" }, new { intake = new { fuelLevel = "unknown" } } })
         {
             var fields = JsonSerializer.SerializeToNode(invalid)!.AsObject();
             fields["description"] = "Invalid";
@@ -62,6 +65,31 @@ public class WorksheetPersistenceTests
         job = await client.GetFromJsonAsync<JsonElement>(route);
         Assert.Equal(JsonValueKind.Null, job.GetProperty("odometerKm").ValueKind);
         Assert.Equal(JsonValueKind.Null, job.GetProperty("powertrainCode").ValueKind);
+    }
+
+    [Fact]
+    public async Task IntakeRoundTripsAndClearsWithVersionedWorksheetEdits()
+    {
+        using var host = new SecurityHost();
+        using var client = await host.SignedIn();
+        AddVehicle(host);
+        var intake = new {
+            customerRole = "üzembentartó", fuelLevel = "3/4", accessories = "Pótkerék",
+            notes = "Próba", damage = "van", damageDescription = "Karcolás", photosTaken = false,
+            workCategories = new[] { "Átvizsgálás", "Egyéb" }, removedPartsRequested = true,
+            customerMaterials = "Szűrő", deadline = "2026-12-10", estimatedNetCost = 18000,
+            observations = "Átadáskor rögzítve"
+        };
+        var job = await Body(await client.PostAsJsonAsync("/api/ServiceJobs",
+            new { vehicleId = 1, description = "Minta", intake }));
+        var route = "/api/ServiceJobs/" + job.GetProperty("id");
+        var saved = await client.GetFromJsonAsync<JsonElement>(route);
+        Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(intake), saved.GetProperty("intake")));
+        var cleared = await Body(await client.PutAsJsonAsync(route,
+            new { description = "Minta", version = saved.GetProperty("version"), intake = (WorksheetIntake?)null }));
+        Assert.Equal(JsonValueKind.Null, cleared.GetProperty("intake").ValueKind);
+        var stale = await client.PutAsJsonAsync(route, new { description = "Minta", version = saved.GetProperty("version"), intake });
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
     }
 
     [Theory]

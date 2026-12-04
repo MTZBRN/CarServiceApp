@@ -1,3 +1,4 @@
+import IntakeFields from './IntakeFields';
 import {useLookup} from '../../data/paging';
 import SearchableLookup from '../../components/ui/SearchableLookup';
 import {useAuth} from '../../auth/AuthProvider';
@@ -9,7 +10,7 @@ import { powertrainLabels,draftFrom,toParts,validateDraft,partsSubtotal,type Wor
 export default function WorksheetWorkspace({initial,vehicleId,appointmentId}:{initial?:ServiceJob;vehicleId:number;appointmentId:number|null}) {
  const {user}=useAuth();
  const navigate=useNavigate();const [params]=useSearchParams();const {showToast}=useToast();const safety=useNavigationSafety();
- const empty:WorksheetDraft={odometerKm:'',powertrainCode:'',vehicleId:vehicleId?String(vehicleId):'',date:new Date().toLocaleDateString('sv-SE'),description:'',laborCost:'0',parts:[]};
+ const empty:WorksheetDraft={intake:{},odometerKm:'',powertrainCode:'',vehicleId:vehicleId?String(vehicleId):'',date:new Date().toLocaleDateString('sv-SE'),description:'',laborCost:'0',parts:[]};
  const [draft,setDraft]=useState<WorksheetDraft>(()=>initial?draftFrom(initial):empty);const [saved,setSaved]=useState(initial);const [baseline,setBaseline]=useState(()=>JSON.stringify(initial?draftFrom(initial):empty));
  const [pickedVehicle,setPickedVehicle]=useState<Vehicle>();
  const [errors,setErrors]=useState<Record<string,string>>({});const [error,setError]=useState('');const [busy,setBusy]=useState(false);const lock=useRef(false);const allow=useRef(false);const [pendingPart,setPendingPart]=useState(false);
@@ -30,7 +31,7 @@ export default function WorksheetWorkspace({initial,vehicleId,appointmentId}:{in
   if(lock.current||readOnly)return false;const validation=validateDraft(draft);if(pendingPart)validation.parts='Az új tételt előbb add a munkalaphoz, vagy ürítsd a bevitelt.';setErrors(validation);if(Object.keys(validation).length)return false;
   lock.current=true;setBusy(true);setError('');setExistingId(null);const submitted={...draft,parts:draft.parts.map(p=>({...p}))};
   try {
-   const fields={odometerKm:submitted.odometerKm === '' ? null : Number(submitted.odometerKm),powertrainCode:submitted.powertrainCode || null,description:submitted.description,laborCost:Number(submitted.laborCost),isCompleted:status,jobParts:toParts(submitted.parts)};
+   const fields={intake:submitted.intake,odometerKm:submitted.odometerKm === '' ? null : Number(submitted.odometerKm),powertrainCode:submitted.powertrainCode || null,description:submitted.description,laborCost:Number(submitted.laborCost),isCompleted:status,jobParts:toParts(submitted.parts)};
    let result:ServiceJob;
    if(saved){const response=await worksheetsApi.update(saved.id,{...fields,version:saved.version});result=response.data;}
    else result=(await worksheetsApi.create({...fields,vehicleId:Number(submitted.vehicleId),appointmentId,date:submitted.date+'T12:00:00.000Z'})).data;
@@ -58,6 +59,7 @@ export default function WorksheetWorkspace({initial,vehicleId,appointmentId}:{in
  <FormField label="Munkalap dátuma *" error={errors.date} hint={saved?'A tárolt munkalap dátuma.':undefined}><Input type="date" value={draft.date} disabled={!!saved||busy} onChange={e=>patch({date:e.target.value})} /></FormField>
  <p className="ws-note">{appointmentId?'Kapcsolódó időpont #'+appointmentId+' · '+(appointment?date(appointment.startTime)+' · '+(appointment.note||'Szerviz'):'Az időpont már nem érhető el.'):'Önálló munkalap, nincs kapcsolódó időpont.'}</p></Card>
  <Card><h2>Elvégzendő / elvégzett munka</h2><FormField label="Munka leírása *" error={errors.description}><Textarea data-autofocus={!!saved||!!vehicleId||undefined} rows={5} disabled={busy||readOnly} value={draft.description} onChange={e=>patch({description:e.target.value})} /></FormField></Card>
+ <IntakeFields estimateError={errors.estimatedNetCost} value={draft.intake} disabled={busy||readOnly} onChange={intake=>patch({intake})} />
  <PartsEditor parts={draft.parts} onChange={parts=>patch({parts})} onPendingChange={setPendingPart} errors={errors} disabled={busy||readOnly} />
  {errors.parts&&<p role="alert" className="ws-error">{errors.parts}</p>}
  <Card><h2>Munkadíj</h2><FormField label="Munkadíj (Ft) *" error={errors.labor}><Input type="number" step="any" disabled={busy||readOnly} value={draft.laborCost} onChange={e=>patch({laborCost:e.target.value})} /></FormField></Card></div>

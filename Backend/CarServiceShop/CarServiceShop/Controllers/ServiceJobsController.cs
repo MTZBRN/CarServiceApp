@@ -74,7 +74,7 @@ public class ServiceJobsController : ControllerBase
     public async Task<ActionResult<ServiceJob>> CreateServiceJob(CreateWorksheetRequest input)
     {
         var serviceJob = new ServiceJob { VehicleId=input.VehicleId, AppointmentId=input.AppointmentId, Date=input.Date ?? DateTime.Now,
-            OdometerKm=input.OdometerKm, PowertrainCode=input.PowertrainCode,
+            Intake=input.Intake, OdometerKm=input.OdometerKm, PowertrainCode=input.PowertrainCode,
             Description=input.Description, LaborCost=input.LaborCost, IsCompleted=input.IsCompleted, JobParts=input.JobParts.Select(p=>p.ToEntity()).ToList() };
 
         // Ha AppointmentId alapján jön (pl. naptárból konvertáljuk), keressük meg az autót
@@ -126,6 +126,7 @@ public class ServiceJobsController : ControllerBase
         var completing = serviceJob.IsCompleted && !existingJob.IsCompleted;
         await using var transaction = completing ? await _context.Database.BeginTransactionAsync() : null;
         if (completing && await PrepareCompletion(existingJob) is { } error) return error;
+        if (serviceJob.HasIntake) existingJob.Intake = serviceJob.Intake;
         if (serviceJob.HasOdometerKm) existingJob.OdometerKm = serviceJob.OdometerKm;
         if (serviceJob.HasPowertrainCode) existingJob.PowertrainCode = serviceJob.PowertrainCode;
         existingJob.Description = serviceJob.Description;

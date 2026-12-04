@@ -38,7 +38,7 @@ public class WorksheetMigrationTests
     }
 
     [Fact]
-    public async Task FreshDatabaseAppliesAllFifteenMigrationsAndMatchesRuntimeModel()
+    public async Task FreshDatabaseAppliesAllSixteenMigrationsAndMatchesRuntimeModel()
     {
         using var connection = new SqliteConnection("Data Source=:memory:;Foreign Keys=True");
         connection.Open();
@@ -47,8 +47,8 @@ public class WorksheetMigrationTests
 
         await db.Database.MigrateAsync();
         var history = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
-        Assert.Equal(15, history.Length);
-        Assert.Equal(new[] { TestBaseline, WorksheetMigration }, history[^2..]);
+        Assert.Equal(16, history.Length);
+        Assert.Equal(new[] { TestBaseline, WorksheetMigration, "20261204212325_AddWorksheetIntake" }, history[^3..]);
         Assert.Equal(db.Database.GetMigrations(), history);
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.False(db.Database.HasPendingModelChanges());
@@ -93,13 +93,18 @@ public class WorksheetMigrationTests
         VerifyIntegrity(copy);
 
         await using var migrated = Context(copy);
+        await migrated.GetService<IMigrator>().MigrateAsync(WorksheetMigration);
+        var beforeIntake = Rows(copy, "SELECT * FROM ServiceJobs ORDER BY Id");
+        Assert.Equal(15, Rows(copy, historyQuery).Count);
         await migrated.Database.MigrateAsync();
         // A second startup must not reapply the business-data classification.
         await migrated.Database.MigrateAsync();
         VerifyIntegrity(copy);
         var upgradedHistory = Rows(copy, historyQuery);
-        Assert.Equal(15, upgradedHistory.Count);
-        Assert.Equal(WorksheetMigration, upgradedHistory[^1][0]);
+        Assert.Equal(16, upgradedHistory.Count);
+        Assert.All(Rows(copy, "SELECT Intake FROM ServiceJobs"), row => Assert.Equal(DBNull.Value, row[0]));
+        Assert.Equal(JsonSerializer.Serialize(beforeIntake), JsonSerializer.Serialize(Rows(copy, "SELECT * FROM ServiceJobs ORDER BY Id").Select(row => row[..^1])));
+        Assert.Equal(WorksheetMigration, upgradedHistory[^2][0]);
         Assert.Equal(JsonSerializer.Serialize(originalHistory),
             JsonSerializer.Serialize(upgradedHistory.Take(14)));
         Assert.Equal(JsonSerializer.Serialize(originalHistory), JsonSerializer.Serialize(Rows(source, historyQuery)));

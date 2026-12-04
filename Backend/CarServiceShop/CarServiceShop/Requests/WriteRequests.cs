@@ -70,6 +70,13 @@ public class JobPartRequest : LineItemRequest
 }
 public class UpdateWorksheetRequest : IValidatableObject
 {
+    private WorksheetIntake? intake;
+    internal bool HasIntake { get; private set; }
+    public WorksheetIntake? Intake
+    {
+        get => intake;
+        set { intake = value; HasIntake = true; }
+    }
     private int? odometerKm;
     private string? powertrainCode;
     internal bool HasOdometerKm { get; private set; }
@@ -94,6 +101,10 @@ public class UpdateWorksheetRequest : IValidatableObject
     public bool IsCompleted { get; set; }
     [Required, MaxLength(500)] public List<LineItemRequest> JobParts { get; set; } = [];
     public virtual IEnumerable<ValidationResult> Validate(ValidationContext context) {
+        if (Intake?.WorkCategories is { } categories &&
+            (categories.Distinct().Count() != categories.Length ||
+             categories.Any(c => c is not ("Műszaki vizsgára felkészítés" or "Műszaki vizsga" or "Átvizsgálás" or "Egyéb"))))
+            yield return new("Érvénytelen munkakategória.", [nameof(Intake.WorkCategories)]);
         if (PowertrainCode is not (null or "petrol" or "diesel" or "hybrid" or "electric" or "lpg" or "cng" or "other"))
             yield return new("Érvénytelen hajtástípus.", [nameof(PowertrainCode)]);
         if (JobParts == null || JobParts.Any(p=>p==null)) { yield return new("Érvénytelen alkatrészlista."); yield break; }
