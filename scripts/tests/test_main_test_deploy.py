@@ -223,5 +223,80 @@ class MainDeploymentTests(unittest.TestCase):
                 deploy.check_not_deployed(OTHER_SHA)
 
 
+class AppendedMigrationTests(unittest.TestCase):
+    def test_inventory_accepts_only_appended_pairs(self):
+        first, second, third = ["2026120100000" + str(i) + "_Fixture" for i in range(3)]
+        def listing(ids):
+            names = [name + suffix for name in ids for suffix in (".cs", ".Designer.cs")]
+            return "\n".join("100644 blob " + "1"*40 + "\t" + n
+                             for n in names + ["ApplicationDbContextModelSnapshot.cs"])
+        policy = dict(POLICY, migrations=[second])
+        accepted = listing([second])
+        for files, succeeds in [(accepted, True), (listing([second, third, third+'More']), True),
+            (listing([first, second]), False), (listing([third]), False),
+            (accepted.replace("1"*40, "2"*40, 1), False),
+            (accepted.replace("1"*40+"\t"+second+".Designer", "2"*40+"\t"+second+".Designer"), False)]:
+            with patch.object(deploy, "run", side_effect=[accepted, files]):
+                if succeeds:
+                    self.assertTrue(deploy.appended_inventory([], TREE, policy))
+                else:
+                    with self.assertRaises(deploy.Refused):
+                        deploy.appended_inventory([], TREE, policy)
+
+    def test_failed_release_never_advances_policy_or_retries(self):
+        from contextlib import ExitStack, nullcontext
+        from types import SimpleNamespace
+        import os
+        for fail in ("backup", "migration", "health", "interrupted", "concurrent"):
+            with self.subTest(fail=fail), tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
+                root = Path(temp)
+                for key in ("STATE","ETC","REPO","BASE","BACKUPS","ENV_FILE","DB","UPLOADS"):
+                    stack.enter_context(patch.object(deploy,key,root if key != "DB" else root/"db"))
+                policy = dict(POLICY, mode="test-nullable-columns-v1")
+                target = [*policy["migrations"], "20261204000000_Fixture"]
+                previous = {n: dict(id=n, image=n, status="running") for n in deploy.SERVICES}
+                stopped = {n: dict(v,status="exited") for n,v in previous.items()}
+                def cmd(*args, **kwargs):
+                    if "get-url" in args: return "https://github.com/MTZBRN/CarServiceApp.git"
+                    if "config" in args: return json.dumps({"services": {n: {"image": n} for n in previous}})
+                    if "archive" in args: Path(next(x[9:] for x in args if x.startswith("--output="))).touch()
+                    if "--iidfile" in args: Path(args[args.index("--iidfile")+1]).write_text(args[args.index("--tag")+1])
+                    return "healthy"
+                def mock(name, **kwargs):
+                    return stack.enter_context(patch.object(deploy,name,**kwargs))
+                stack.enter_context(patch.object(os,"geteuid",return_value=0,create=True))
+                flock = SimpleNamespace(LOCK_EX=2, LOCK_NB=4, flock=lambda *a: None)
+                if fail == "concurrent":
+                    def busy(*args): raise BlockingIOError()
+                    flock.flock = busy
+                stack.enter_context(patch.dict(sys.modules, fcntl=flock))
+                for name in ("check_activation","preflight","trusted","check_not_deployed","validate_model",
+                             "check_mount_layout","protect_storage","adopt_backup_sidecars","validate_result"):
+                    mock(name)
+                mock("gate_operation_lock",return_value=nullcontext())
+                mock("run",side_effect=cmd)
+                mock("release_schema",return_value=[])
+                mock("read_continuous_policy",return_value=policy)
+                mock("check_release",return_value=(TREE,target))
+                mock("containers",side_effect=[previous,previous,stopped,previous,previous])
+                mock("verify_migration_history",side_effect=lambda x: x)
+                stack.enter_context(patch.object(deploy.storage,"backup",return_value=root))
+                stack.enter_context(patch.object(deploy.storage,"database_info",return_value={}))
+                rehearse = mock("rehearse_backup",side_effect=ValueError(fail) if fail in ("backup","migration") else None)
+                mock("smoke",side_effect=[None,ValueError("health")])
+                commit = mock("persist_policy")
+                if fail == "interrupted": (root/"in-progress").touch()
+                previous_mask = os.umask(0o077)
+                try:
+                    with self.assertRaises((ValueError,BlockingIOError)):
+                        deploy.deploy(SHA)
+                finally:
+                    os.umask(previous_mask)
+                commit.assert_not_called()
+                if fail != "concurrent": self.assertTrue((root/"in-progress").exists())
+                if fail in ("interrupted","concurrent"): rehearse.assert_not_called()
+                else: rehearse.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

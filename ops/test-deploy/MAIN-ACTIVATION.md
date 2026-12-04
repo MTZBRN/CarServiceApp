@@ -1,5 +1,7 @@
 # Automatic TEST deployment from main
 
+For an accepted fifteen-migration TEST installation, see the [one-time setup and automatic migration procedure](AUTOMATIC-MIGRATIONS.md). The fixed-tree policy below remains available.
+
 A push to protected `main` runs Workshop CI. After that run succeeds, the
 dispatcher verifies the originating workflow, event, repository and full SHA
 through GitHub’s API. It checks that SHA against the protected tip before the

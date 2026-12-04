@@ -13,6 +13,8 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
+import secrets
 import uuid
 from contextlib import closing, contextmanager
 
@@ -263,7 +265,7 @@ def read_continuous_policy(path):
     digests = ("frozen_compose_sha256", "compose_sha256", "env_sha256", "gate_d_acceptance_sha256")
     require(isinstance(policy, dict) and set(policy) == {
         "mode", "branch", "storage_layout", "migrations_tree", "migrations", *digests,
-    } and policy["mode"] == "continuous-test-v1" and policy["branch"] == RELEASE_BRANCH
+    } and policy["mode"] in ("continuous-test-v1", "test-nullable-columns-v1") and policy["branch"] == RELEASE_BRANCH
         and policy["storage_layout"] == STORAGE_LAYOUT, "invalid TEST continuous policy")
     require(isinstance(policy["migrations_tree"], str) and SHA.fullmatch(policy["migrations_tree"])
             and all(isinstance(policy[key], str) and re.fullmatch(r"[0-9a-f]{64}", policy[key])
@@ -301,7 +303,7 @@ def check_release(git, sha, policy_path, policy, frozen):
             "TEST continuous policy changed")
     check_gate_d_acceptance(policy)
     validate_configuration_approval(policy, frozen)
-    check_source(git, sha, policy)
+    return check_source(git, sha, policy)
 
 
 def check_source(git, sha, policy):
@@ -311,10 +313,40 @@ def check_source(git, sha, policy):
     require(run(*git,"rev-parse","--verify",tracking) == sha, "revision is not the current main tip")
     require(run(*git,"cat-file","-t",sha) == "commit", "expected commit")
     tree = run(*git, "rev-parse", "--verify", f"{sha}:{MIGRATIONS_PATH}")
-    require(tree == policy["migrations_tree"] and run(*git, "cat-file", "-t", tree) == "tree",
-            "migration sources changed; separate TEST review required")
-    check_migration_inventory(git, tree, policy["migrations"])
+    if policy.get("mode") == "test-nullable-columns-v1":
+        migrations = appended_inventory(git, tree, policy)
+    else:
+        require(tree == policy["migrations_tree"] and run(*git, "cat-file", "-t", tree) == "tree",
+                "migration sources changed; separate TEST review required")
+        migrations = policy["migrations"]
+        check_migration_inventory(git, tree, migrations)
     check_ci(sha)
+    return tree, migrations
+
+
+def migration_blobs(git, tree):
+    files = {}
+    for entry in run(*git, "ls-tree", tree).splitlines():
+        meta, name = entry.split("\t")
+        mode, kind, oid = meta.split()
+        require(mode == "100644" and kind == "blob" and SHA.fullmatch(oid),
+                "unexpected migration tree entry")
+        files[name] = oid
+    ids = sorted(name[:-3] for name in files if re.fullmatch(r"[0-9]{14}_[A-Za-z0-9_]+\.cs", name))
+    expected = {id + suffix for id in ids for suffix in (".cs", ".Designer.cs")}
+    require(set(files) == expected | {"ApplicationDbContextModelSnapshot.cs"}, "unexpected migration inventory")
+    return ids, files
+
+
+def appended_inventory(git, tree, policy):
+    before, old = migration_blobs(git, policy["migrations_tree"])
+    target, new = migration_blobs(git, tree)
+    require(before == policy["migrations"] and target[:len(before)] == before,
+            "migration history is not an ordered extension")
+    require(all(new[name] == oid for name, oid in old.items()
+                if name != "ApplicationDbContextModelSnapshot.cs"), "historical migration source changed")
+    require(before != target or tree == policy["migrations_tree"], "snapshot changed without migration")
+    return target
 
 
 def read_upgrade_policy(path, digest):
@@ -469,6 +501,93 @@ def verify_backup(backup, before, max_upload_bytes=None):
                     "restored before-upgrade migration history mismatch")
 
 
+def persist_policy(path, policy):
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as draft:
+        json.dump(policy, draft, sort_keys=True)
+        draft.write("\n")
+        draft.flush()
+        os.fsync(draft.fileno())
+    os.replace(draft.name, path)
+    directory = os.open(path.parent, os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def isolated_container():
+    return ["docker", "run", "--pull", "never", "--network", "none", "--read-only",
+            "--tmpfs", "/tmp", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+            "--user", "1654:1654", "--pids-limit", "256", "--memory", "512m"]
+
+
+def release_schema(image, baseline, target):
+    plan = json.loads(run(*isolated_container(), "--rm", image,
+                          "--describe-test-migrations", baseline))
+    require(plan["migrations"] == target and plan["schema"], "compiled migration inventory mismatch")
+    return plan["schema"]
+
+
+def validate_result(db, uploads, backup, target, schema):
+    require(migration_state(db) == target, "unexpected resulting migration history")
+    storage.database_info(db)  # integrity_check and foreign_key_check
+    require(storage.inventory(uploads) == json.loads((backup/"manifest.json").read_text())["uploads"],
+            "upload inventory changed")
+    with closing(storage.readonly(backup/"database.sqlite")) as old, closing(storage.readonly(db)) as new:
+        actual = new.execute("SELECT type,name,tbl_name,sql FROM sqlite_schema "
+                             "WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name")
+        require(list(map(list, actual)) == schema, "result differs from fresh release schema")
+        for (table,) in old.execute("SELECT name FROM sqlite_schema WHERE type='table'"):
+            def identifier(name):
+                return '"' + name.replace('"', '""') + '"'
+            cols = [identifier(row[1]) for row in old.execute("SELECT * FROM pragma_table_xinfo(?)", (table,))]
+            query = "SELECT " + ",".join(cols) + " FROM " + identifier(table)
+            params = ()
+            if table == "__EFMigrationsHistory":
+                query += " WHERE MigrationId <= ?"
+                params = (old.execute("SELECT MAX(MigrationId) FROM __EFMigrationsHistory").fetchone()[0],)
+            query += " ORDER BY rowid"
+            prior = old.execute(query, params)
+            current = new.execute(query, params)
+            while True:
+                batch = prior.fetchmany(128)
+                require(batch == current.fetchmany(128), "pre-existing database records changed")
+                if not batch:
+                    break
+
+
+def rehearse_backup(backup, before, target, schema, image):
+    with tempfile.TemporaryDirectory(prefix="carservice-test-verify-", dir="/var/tmp") as tmp:
+        scratch = Path(tmp)/"carserviceapp-restore-test-pair"
+        storage.restore_test(backup, scratch)
+        db = scratch/"data/app.db"
+        require(migration_state(db) == before, "restored migration history differs")
+        mounts = []
+        for name in ("data", "uploads"):
+            directory = scratch/name
+            for path in (directory, *directory.rglob("*")):
+                os.chown(path, 1654, 1654)
+            mounts.extend(["--mount", f"type=bind,src={directory},dst=/app/{name}"])
+        cid = run(*isolated_container(), "-d", *mounts, "-e", "Jwt__Key=" + secrets.token_hex(48),
+                  "-e", "Jwt__Issuer=urn:carservice:test-rehearsal",
+                  "-e", "Jwt__Audience=urn:carservice:test-client",
+                  "--health-interval=2s", "--health-retries=30", image)
+        require(re.fullmatch(r"[a-f0-9]{64}", cid), "invalid rehearsal container")
+        try:
+            for _ in range(90):
+                status = run("docker", "inspect", "-f", "{{.State.Status}}:{{.State.Health.Status}}", cid)
+                if status == "running:healthy":
+                    break
+                require(status == "running:starting", "restored backend startup failed")
+                time.sleep(2)
+            else:
+                raise Refused("restored backend health timeout")
+            run("docker", "stop", "--time", "45", cid)
+        finally:
+            run("docker", "rm", "-fv", cid)
+        validate_result(db, scratch/"uploads", backup, target, schema)
+
+
 def smoke():
     for path, expected in (("/",200),("/api/Auth/me",401)):
         with closing(http.client.HTTPConnection("127.0.0.1",5174,timeout=10)) as conn:
@@ -507,7 +626,7 @@ def deploy(sha, *, upgrade_digest=None):
         if manual:
             check_upgrade_release(git, sha, policy_path, upgrade_digest, policy, frozen)
         else:
-            check_release(git, sha, policy_path, policy, frozen)
+            return check_release(git, sha, policy_path, policy, frozen)
 
     with gate_operation_lock(), (STATE / "deploy.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -515,7 +634,9 @@ def deploy(sha, *, upgrade_digest=None):
         require(not active.exists(), "unfinished deployment requires local operator")
         git = ["git","--git-dir",str(REPO)]
         require(run(*git,"remote","get-url","origin") == "https://github.com/MTZBRN/CarServiceApp.git", "unexpected source")
-        admit(git)
+        release = admit(git)
+        automatic = policy.get("mode") == "test-nullable-columns-v1"
+        target = release[1] if automatic else policy["migrations"]
         check_not_deployed(sha)
         run_id = uuid.uuid4().hex
         tag = sha + "-" + run_id
@@ -567,7 +688,9 @@ def deploy(sha, *, upgrade_digest=None):
         current = containers()
         require(all(current[n]["id"] == c["id"] and current[n]["status"] == "running"
                     for n,c in previous.items()), "TEST changed during build")
-        admit(git)
+        if automatic:
+            schema = release_schema(record["images"]["backend"], policy["migrations"][-1], target)
+        require(admit(git) == release, "release changed during build")
         checkpoint("stopping")
         for name in ("frontend","backend"):
             run("docker","stop","--time","45",previous[name]["id"])
@@ -581,14 +704,20 @@ def deploy(sha, *, upgrade_digest=None):
         backup = storage.backup(DB,UPLOADS,BACKUPS,quiesced=True)
         record["backup"] = str(backup)
         checkpoint("verifying-backup")
-        verify_backup(backup, record["before_migrations"], policy["max_upload_bytes"] if manual else None)
+        if automatic:
+            rehearse_backup(backup, record["before_migrations"], target, schema, record["images"]["backend"])
+            require(admit(git) == release, "release changed before live startup")
+        else:
+            verify_backup(backup, record["before_migrations"], policy["max_upload_bytes"] if manual else None)
         adopt_backup_sidecars(absent_sidecars)
         if manual:
             admit(git)
         checkpoint("starting-backend")
         dc("up","-d","--no-build","--pull","never","--no-deps","--wait","--wait-timeout","180","backend",timeout=240)
         require(containers()["backend"]["image"] == record["images"]["backend"], "unexpected backend image")
-        verify_migration_history(policy["migrations"])
+        verify_migration_history(target)
+        if automatic:
+            validate_result(DB, UPLOADS, backup, target, schema)
         before = storage.database_info(backup/"database.sqlite")
         after = storage.database_info(DB)
         require(all(after.get(table) == count for table,count in before.items() if table != "__EFMigrationsHistory"),
@@ -605,7 +734,11 @@ def deploy(sha, *, upgrade_digest=None):
         require(all(c["status"] == "running" and c["image"] == record["images"][n] for n,c in running.items()),
                 "running revision mismatch")
         smoke()
-        record["after_migrations"] = policy["migrations"]
+        record["after_migrations"] = target
+        if automatic:
+            require(admit(git) == release, "release changed before acceptance")
+            if target != policy["migrations"]:
+                persist_policy(policy_path, dict(policy, migrations=target, migrations_tree=release[0]))
         checkpoint("healthy")
         active.unlink()
 
