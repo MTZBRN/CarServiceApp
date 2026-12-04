@@ -216,11 +216,14 @@ def main():
     c.write_new(d.STATE / 'accepted-authority.json', {'fictional': True})
     refused(d.old_authority_admission)
     passed('accepted-authority-blocks-old-recovery')
-    print(json.dumps({'scope': 'selected candidate functions only', 'checks': checks,
+    report = {'status': 'PASS', 'scope': 'selected candidate functions only', 'checks': checks,
                       'operational_gate_c_d_approval': False,
+                      'script_sha256': {name: hashlib.sha256((CANDIDATE / name).read_bytes()).hexdigest()
+                                        for name in ('gate-c.py', 'gate-d.py')},
                       'fixture_image': image,
-                      'engine': docker('version', '--format', '{{.Server.Version}}'),
-                      'compose': docker('compose', 'version', '--short')}, indent=2))
+                      'docker_engine_version': docker('version', '--format', '{{.Server.Version}}'),
+                      'compose_version': docker('compose', 'version', '--short')}
+    return report
 
 
 if __name__ == '__main__':
@@ -228,8 +231,12 @@ if __name__ == '__main__':
         cleanup()
     elif not sys.argv[1:]:
         try:
-            main()
+            report = main()
         finally:
             cleanup()
+        with (SOCKET.parent / 'gate-d-docker-report.json').open('x', encoding='utf-8') as output:
+            json.dump(report, output, indent=2, sort_keys=True)
+            output.write('\n')
+        print(json.dumps(report, indent=2))
     else:
         raise SystemExit('unexpected arguments')

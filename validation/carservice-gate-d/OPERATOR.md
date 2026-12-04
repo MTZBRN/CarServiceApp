@@ -1,12 +1,12 @@
 # Gate D execution package — candidate, not execution approval
 
-`gate-d.py`: **33,802 bytes**, SHA256:
+`gate-d.py`: **35,918 bytes**, SHA256:
 
 ```text
-6d32022d499bd7dc6d55dcb0223f346737e8b8f283100040e73b718fe32c67fe
+1772d63fc79169d759fe4aea462ee3f43baeb7bab4f14786af94d724c7fc7109
 ```
 
-Dependency `gate-c.py` must sit beside it unchanged, SHA256 `a0fae6538c6b64e4160041c274cc4f8662e38e93b677504f867026f0f8208989`. Runtime storage helper remains `/usr/local/sbin/ops_storage.py`, SHA256 `90ddda01a6aba871c10441900506889d819571069d03f2d764c867ca9940f2dc`. `ops_storage.fixture.py` is an exact reviewed copy for local fictional tests ONLY; do not install it or execute it against application data. Gate C includes the documented mount-order correction; see ../gate-cd/FAILURE-44137909902.md.
+Dependency `gate-c.py` must sit beside it unchanged, **33,269 bytes**, SHA256 `d36ab9b02f83fe3b90a9c2c2a9a02681eaf69f849d9c7c46a620f20e6e959b95`. Runtime storage helper remains `/usr/local/sbin/ops_storage.py`, SHA256 `90ddda01a6aba871c10441900506889d819571069d03f2d764c867ca9940f2dc`. `ops_storage.fixture.py` is an exact reviewed copy for local fictional tests ONLY; do not install it or execute it against application data. Gate C includes the documented mount-order correction; see ../gate-cd/FAILURE-44137909902.md.
 
 Contract: merged [MIGRATE_TEST_STORAGE.md](https://github.com/MTZBRN/CarServiceApp/blob/5200ede3b9dee3cfa7d5d4ad697029f445d91264/ops/test-deploy/MIGRATE_TEST_STORAGE.md) and the accepted Gate D preparation sheet. Existing CI, Phase 6F.3, native Compose, installed artifacts, mirror, network, capacity and overlap evidence are carried forward. No broad infrastructure audit is requested.
 
@@ -47,7 +47,9 @@ Operation-specific bindings:
 | `resume-new` | Original D fingerprint, exact stopped NEW IDs/layout, `new_source_authoritative=true`, `repair_completed_and_accepted=true`, `forward_evidence` path/hash from latest successful forward capture |
 | `accept` | Original D fingerprint, exact NEW IDs/layout, `new_source_authoritative=true`, `required_checks_accepted=true`, private `acceptance_evidence` path/hash |
 
-Acceptance evidence binds original D approval fingerprint and current IDs; requires smoke PASS, unchanged startup migrations, reviewed validation writes, new-data verification and unchanged protected PROD metadata. Supply concrete private records, not merely mechanically set flags. The code also requires its own stable-verification/cutover-health records and unchanged recorded IDs, rechecks live health, authenticates installed preflight/deploy-helper hashes, and requires actual preflight exit 0 before acceptance.
+Acceptance evidence binds the original D approval fingerprint and current IDs. It requires smoke PASS, unchanged startup migrations, reviewed validation writes, and verified new data. For protected metadata, record verified equality only from authentic comparison evidence. If the historical baseline is unavailable, leave `prod_metadata_unchanged` false and supply a separately approved, fingerprinted incident disposition for this exact acceptance attempt. The disposition binds current protected isolation evidence and explicit acceptance of the residual risk. The accepted-authority marker records historical equality as unverified. See [the acceptance and TEST upgrade runbook](../../ops/test-deploy/ACCEPT-UPGRADE-ACTIVATE.md).
+
+Both paths require stable-verification/cutover-health records and unchanged recorded IDs, recheck live health, authenticate the installed preflight and deploy-helper hashes, and require actual preflight exit 0 before acceptance.
 
 ## Exact PowerShell → gta-test → authenticated interactive sudo
 
@@ -57,14 +59,15 @@ This is a future OPERATOR procedure, not permission for Codex to run it. After i
 $script = Join-Path (Get-Location) 'gate-d.py'
 $dependency = Join-Path (Get-Location) 'gate-c.py'
 $approval = Join-Path (Get-Location) 'gate-d-approved.json'
-if ((Get-FileHash -LiteralPath $script -Algorithm SHA256).Hash.ToLowerInvariant() -ne '6d32022d499bd7dc6d55dcb0223f346737e8b8f283100040e73b718fe32c67fe') { throw 'STOP: script fingerprint' }
-if ((Get-Item -LiteralPath $script).Length -ne 33802) { throw 'STOP: script length' }
-if ((Get-FileHash -LiteralPath $dependency -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'a0fae6538c6b64e4160041c274cc4f8662e38e93b677504f867026f0f8208989') { throw 'STOP: dependency fingerprint' }
+if ((Get-FileHash -LiteralPath $script -Algorithm SHA256).Hash.ToLowerInvariant() -ne '1772d63fc79169d759fe4aea462ee3f43baeb7bab4f14786af94d724c7fc7109') { throw 'STOP: script fingerprint' }
+if ((Get-Item -LiteralPath $script).Length -ne 35918) { throw 'STOP: script length' }
+if ((Get-FileHash -LiteralPath $dependency -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'd36ab9b02f83fe3b90a9c2c2a9a02681eaf69f849d9c7c46a620f20e6e959b95') { throw 'STOP: dependency fingerprint' }
+if ((Get-Item -LiteralPath $dependency).Length -ne 33269) { throw 'STOP: dependency length' }
 $approvalHash = (Get-FileHash -LiteralPath $approval -Algorithm SHA256).Hash.ToLowerInvariant()
 Write-Output "Reviewed operation approval SHA256: $approvalHash"
-ssh -o BatchMode=yes gta-test 'mkdir -m 0700 -- "$HOME/gate-d-6d32022d"'
+ssh -o BatchMode=yes gta-test 'mkdir -m 0700 -- "$HOME/gate-d-1772d63f"'
 if ($LASTEXITCODE -ne 0) { throw 'STOP: directory exists or SSH failure' }
-scp -o BatchMode=yes $script $dependency $approval 'gta-test:gate-d-6d32022d/'
+scp -o BatchMode=yes $script $dependency $approval 'gta-test:gate-d-1772d63f/'
 if ($LASTEXITCODE -ne 0) { throw 'STOP: transfer failure' }
 ssh -tt -o BatchMode=yes gta-test
 ```
@@ -81,14 +84,14 @@ path = sys.argv[1]
 fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
 with os.fdopen(fd,"rb") as f:
     s = os.fstat(f.fileno())
-    if not stat.S_ISREG(s.st_mode) or s.st_nlink != 1 or s.st_size != 33802:
+    if not stat.S_ISREG(s.st_mode) or s.st_nlink != 1 or s.st_size != 35918:
         sys.exit("STOP: invalid script file")
     code = f.read(65537)
-if hashlib.sha256(code).hexdigest() != "6d32022d499bd7dc6d55dcb0223f346737e8b8f283100040e73b718fe32c67fe":
+if hashlib.sha256(code).hexdigest() != "1772d63fc79169d759fe4aea462ee3f43baeb7bab4f14786af94d724c7fc7109":
     sys.exit("STOP: script fingerprint")
 sys.argv = [path] + sys.argv[2:]
 exec(compile(code,path,"exec"),{"__name__":"__main__","__file__":path})
-' "$HOME/gate-d-6d32022d/gate-d.py" "$@"
+' "$HOME/gate-d-1772d63f/gate-d.py" "$@"
 }
 ```
 
@@ -97,7 +100,7 @@ For initial cutover ONLY, paste the independently reviewed Windows approval fing
 ```sh
 printf 'Reviewed CUTOVER approval SHA256: '
 IFS= read -r gate_d_approval_hash
-gate_d_operator cutover --approval "$HOME/gate-d-6d32022d/gate-d-approved.json" --approval-sha256 "$gate_d_approval_hash"
+gate_d_operator cutover --approval "$HOME/gate-d-1772d63f/gate-d-approved.json" --approval-sha256 "$gate_d_approval_hash"
 gate_d_status=$?
 printf 'Gate D exit code: %s\n' "$gate_d_status"
 ```

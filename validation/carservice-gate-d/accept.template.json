@@ -29,5 +29,7 @@
   "new_source_authoritative": false,
   "required_checks_accepted": false,
   "acceptance_evidence": null,
-  "acceptance_evidence_sha256": null
+  "acceptance_evidence_sha256": null,
+  "protected_disposition": null,
+  "protected_disposition_sha256": null
 }

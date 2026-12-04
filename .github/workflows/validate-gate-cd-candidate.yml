@@ -1,10 +1,17 @@
 name: Gate C-D candidate disposable validation
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'validation/carservice-gate-*/**'
+      - 'validation/gate-cd/**'
+      - '.github/workflows/validate-gate-cd-candidate.yml'
 permissions:
   contents: read
 jobs:
   candidate-validation:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -19,6 +26,8 @@ jobs:
         run: python3 -I -B validation/gate-cd/test_compose_models.py -v
       - name: Run the unchanged Gate C unit test suite
         run: python3 -I -B validation/carservice-gate-c/test_gate_c.py -v
+      - name: Verify actual Gate C controlling-terminal confirmation
+        run: python3 -I -B validation/gate-cd/test_tty_confirm.py -v
       - name: Run the Gate D unit test suite
         run: python3 -I -B validation/carservice-gate-d/test_gate_d.py -v
       - name: Verify Gate D owner reader with real credential dropping
@@ -60,3 +69,33 @@ jobs:
           Fixture results do not grant operational or deployment approval.
           No production images, VPS, deployment secrets or deployment workflow used.
           EOF
+      - name: Stage authentic Docker PASS evidence
+        id: evidence
+        env:
+          FIXTURE_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          [[ "$FIXTURE_ID" =~ ^[0-9]+-[0-9]+$ ]]
+          evidence=$(mktemp -d "$RUNNER_TEMP/gate-cd-evidence.XXXXXXXX")
+          for gate in c d; do
+            report="gate-$gate-docker-report.json"
+            sudo cat -- "/tmp/carservice-gate-c-docker-$FIXTURE_ID/$report" > "$evidence/$report"
+          done
+          read -r gate_c _ < <(sha256sum validation/carservice-gate-c/gate-c.py)
+          read -r gate_d _ < <(sha256sum validation/carservice-gate-d/gate-d.py)
+          jq -e --arg c "$gate_c" '.status == "PASS" and .script_sha256 == $c and
+            (.docker_engine_version | type == "string" and length > 0) and (.checks | length == 8)' \
+            "$evidence/gate-c-docker-report.json" >/dev/null
+          jq -e --arg c "$gate_c" --arg d "$gate_d" '.status == "PASS" and
+            .script_sha256["gate-c.py"] == $c and .script_sha256["gate-d.py"] == $d and
+            (.docker_engine_version | type == "string" and length > 0) and
+            (.compose_version | type == "string" and length > 0) and (.checks | length > 0)' \
+            "$evidence/gate-d-docker-report.json" >/dev/null
+          (cd "$evidence" && sha256sum gate-c-docker-report.json gate-d-docker-report.json > SHA256SUMS)
+          printf 'path=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
+      - name: Upload complete Gate C and Gate D reports
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: gate-cd-docker-pass-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.evidence.outputs.path }}
+          if-no-files-found: error

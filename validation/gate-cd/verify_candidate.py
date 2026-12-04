@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 
 CANDIDATE = Path(__file__).resolve().parents[1] / 'carservice-gate-d'
-MANIFEST_SHA256 = 'ba09e1aa63feaabc77b94c8e639aef99d6ad000ba66b741d32cdffd22a495201'
+MANIFEST_SHA256 = 'afeb03af6c5a95fe5ffee803d60d478bd343695674a1a68e2eda6c57dcf2667d'
 
 
 def verify_package(directory, manifest_sha256, count):
@@ -37,7 +37,7 @@ def verify_package(directory, manifest_sha256, count):
 def verify():
     verify_package(CANDIDATE, MANIFEST_SHA256, 11)
     original = CANDIDATE.parent / 'carservice-gate-c'
-    verify_package(original, 'a8d648c2316de103409578a998be8c52c07fc1f4b433f02647f2cd17a4d9a166', 8)
+    verify_package(original, 'ce361e711664360d6f5a1cac5abb6aa668acbb4387e1beff7a38fb3770f1ae19', 8)
     if (original / 'gate-c.py').read_bytes() != (CANDIDATE / 'gate-c.py').read_bytes():
         raise RuntimeError('original Gate C differs from Gate D dependency')
     return CANDIDATE

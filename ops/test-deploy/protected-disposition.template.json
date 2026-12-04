@@ -1,0 +1,20 @@
+{
+  "operation": "accept-missing-protected-baseline",
+  "approved": false,
+  "historical_equality_verified": false,
+  "current_protected_isolation_verified": false,
+  "residual_risk_accepted": false,
+  "incident_reference": null,
+  "decision_maker": null,
+  "approval_id": null,
+  "gate_d_approval_sha256": null,
+  "current_ids": null,
+  "evidence_search": null,
+  "remaining_gap": null,
+  "protected_scope": null,
+  "residual_risk": null,
+  "current_protected_evidence": null,
+  "current_protected_evidence_sha256": null,
+  "window_start_utc": null,
+  "window_end_utc": null
+}

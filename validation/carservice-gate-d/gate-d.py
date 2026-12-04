@@ -19,7 +19,7 @@ import sys
 import time
 import types
 
-C_HASH = 'a0fae6538c6b64e4160041c274cc4f8662e38e93b677504f867026f0f8208989'
+C_HASH = 'd36ab9b02f83fe3b90a9c2c2a9a02681eaf69f849d9c7c46a620f20e6e959b95'
 STATE = Path('/var/lib/carservice-test-deploy/gate-d')
 TARGET = Path('/srv/carserviceapp-test')
 OLD_DATA = Path('/opt/carserviceapp/test-data')
@@ -449,6 +449,33 @@ def startup(a, key, ids, directory, layout, initial_layout):
     return wait_pair(ids, layout, a)
 
 
+def protected_acceptance(a, evidence, original_sha256, ids):
+    """Record verified equality or a separate, explicit exception for missing history."""
+    if evidence.get('prod_metadata_unchanged') is True:
+        need(a.get('protected_disposition') is None and a.get('protected_disposition_sha256') is None,
+             'ambiguous-protected-metadata-decision')
+        return {'status': 'verified-unchanged'}
+    need(evidence.get('prod_metadata_unchanged') is False, 'protected-metadata-status-required')
+    need(a.get('protected_disposition') is not None, 'protected-metadata-evidence-or-disposition-required')
+    disposition = C.decode_json(reference(a, 'protected_disposition'))
+    need(isinstance(disposition, dict) and disposition.get('operation') == 'accept-missing-protected-baseline' and
+         disposition.get('approved') is True and
+         disposition.get('historical_equality_verified') is False and
+         disposition.get('current_protected_isolation_verified') is True and
+         disposition.get('residual_risk_accepted') is True and
+         disposition.get('approval_id') == a['approval_id'] and
+         disposition.get('gate_d_approval_sha256') == original_sha256 and
+         disposition.get('current_ids') == ids, 'protected-disposition-not-approved')
+    C.require_text(disposition, ('incident_reference', 'decision_maker', 'evidence_search',
+                                 'remaining_gap', 'protected_scope', 'residual_risk',
+                                 'window_start_utc', 'window_end_utc'))
+    C.check_window(disposition)
+    reference(disposition, 'current_protected_evidence')
+    return {'status': 'historical-equality-unverified',
+            'disposition_sha256': a['protected_disposition_sha256'],
+            'current_protected_evidence_sha256': disposition['current_protected_evidence_sha256']}
+
+
 def execute(a, digest):
     root_checks(); C.check_window(a)
     mode = a['operation']
@@ -590,9 +617,10 @@ def execute(a, digest):
         evidence = C.decode_json(reference(a, 'acceptance_evidence'))
         need(evidence.get('gate_d_approval_sha256') == original['sha256'] and
              evidence.get('current_ids') == ids and evidence.get('smoke_status') == 'PASS' and
-             all(evidence.get(k) is True for k in ('startup_migrations_unchanged','prod_metadata_unchanged',
+             all(evidence.get(k) is True for k in ('startup_migrations_unchanged',
                                                   'new_data_verified','validation_writes_reviewed')),
              'acceptance-evidence-incomplete')
+        protected = protected_acceptance(a, evidence, original['sha256'], ids)
         need(C.record_json(STATE / 'current-ids.json') == ids, 'acceptance-identities-changed')
         pair(ids, 'new', healthy=True)
         preflight = Path('/usr/local/sbin/carservice-test-preflight')
@@ -605,7 +633,10 @@ def execute(a, digest):
         log(directory, 'preflight-pass', {'stdout_sha256':C.sha(result.stdout)})
         root_checks(); pair(ids, 'new', healthy=True)
         C.check_window(a)
+        need(protected == protected_acceptance(a, evidence, original['sha256'], ids),
+             'protected-acceptance-evidence-changed')
         log(STATE, 'accepted-authority', {'ids':ids, 'time':C.now().isoformat(), 'approval_sha256':digest,
+                                       'protected_metadata': protected,
                                        'ingress':'CLOSED; reopening is a separate operator action'})
         print('PASS NEW authority accepted. Reopen TEST only under reviewed ingress approval. Deployment remains disabled.')
 

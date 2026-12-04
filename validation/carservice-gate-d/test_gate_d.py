@@ -333,4 +333,89 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(self.commands,[])
 
 
+class ProtectedAcceptanceTests(unittest.TestCase):
+    def setUp(self):
+        self.d = subject()
+        self.c = self.d.C
+        self.ids = {s: v[0] for s, v in self.c.IDENTITIES.items()}
+        self.original = 'a' * 64
+        self.a = {'approval_id': 'fixture-accept', 'protected_disposition': '/fictional/disposition',
+                  'protected_disposition_sha256': 'b' * 64}
+        now = dt.datetime.now(dt.timezone.utc)
+        self.disposition = dict(operation='accept-missing-protected-baseline', approved=True,
+            historical_equality_verified=False, current_protected_isolation_verified=True,
+            residual_risk_accepted=True, approval_id=self.a['approval_id'], current_ids=self.ids,
+            gate_d_approval_sha256=self.original, incident_reference='fixture incident',
+            decision_maker='fixture operator', evidence_search='fixture archive exhausted',
+            remaining_gap='historical endpoint changes cannot be measured',
+            protected_scope='fictional protected services and networks', residual_risk='no equality conclusion',
+            window_start_utc=(now-dt.timedelta(minutes=1)).isoformat(),
+            window_end_utc=(now+dt.timedelta(minutes=1)).isoformat(),
+            current_protected_evidence='/fictional/current', current_protected_evidence_sha256='c'*64)
+        self.d.reference = Mock(side_effect=lambda a, k: json.dumps(self.disposition).encode()
+                                if k == 'protected_disposition' else b'fictional current evidence')
+
+    def test_existing_equality_path_and_separate_exception_are_distinct(self):
+        self.assertEqual(self.d.protected_acceptance({}, {'prod_metadata_unchanged': True},
+                         self.original, self.ids), {'status': 'verified-unchanged'})
+        with self.assertRaisesRegex(RuntimeError, 'ambiguous-protected-metadata-decision'):
+            self.d.protected_acceptance(self.a, {'prod_metadata_unchanged': True}, self.original, self.ids)
+        decision = self.d.protected_acceptance(self.a, {'prod_metadata_unchanged': False},
+                                               self.original, self.ids)
+        self.assertEqual(decision['status'], 'historical-equality-unverified')
+        self.d.reference.assert_any_call(self.disposition, 'current_protected_evidence')
+        self.assertEqual(decision['disposition_sha256'], self.a['protected_disposition_sha256'])
+
+    def test_unapproved_expired_or_misbound_exception_refuses(self):
+        evidence = {'prod_metadata_unchanged': False}
+        for key, value in (('approved', False), ('historical_equality_verified', True),
+                           ('current_protected_isolation_verified', False), ('residual_risk_accepted', False),
+                           ('current_ids', {}), ('gate_d_approval_sha256', 'z'*64), ('approval_id', 'other'),
+                           ('window_end_utc', '2020-01-01T00:00:00Z')):
+            with self.subTest(key=key):
+                old = self.disposition[key]
+                self.disposition[key] = value
+                try:
+                    with self.assertRaises(RuntimeError):
+                        self.d.protected_acceptance(self.a, evidence, self.original, self.ids)
+                finally:
+                    self.disposition[key] = old
+        with self.assertRaisesRegex(RuntimeError, 'protected-metadata-evidence-or-disposition-required'):
+            self.d.protected_acceptance({}, evidence, self.original, self.ids)
+
+    def test_exception_still_requires_pinned_preflight_before_authority_record(self):
+        evidence = {'prod_metadata_unchanged': False, 'gate_d_approval_sha256': self.original,
+                    'current_ids': self.ids, 'smoke_status': 'PASS', 'startup_migrations_unchanged': True,
+                    'new_data_verified': True, 'validation_writes_reviewed': True}
+        a = dict(self.a, operation='accept', gate_d_approval_sha256=self.original,
+                 current_ids=self.ids, current_layout='new', new_source_authoritative=True,
+                 required_checks_accepted=True)
+        fallback = self.d.reference.side_effect
+        self.d.reference.side_effect = lambda a, k: json.dumps(evidence).encode() if k == 'acceptance_evidence' else fallback(a, k)
+        self.d.root_checks, self.d.pair, self.d.log = Mock(), Mock(), Mock()
+        self.c.storage_module = self.c.trusted = self.c.confirm = self.c.new_dir = self.c.absent = Mock()
+        self.c.record_json = Mock(side_effect=lambda path: {
+            'authorization.json': {'sha256': self.original}, 'current-ids.json': self.ids,
+        }.get(path.name, {}))
+        now = dt.datetime.now(dt.timezone.utc)
+        a.update(window_start_utc=(now-dt.timedelta(minutes=1)).isoformat(),
+                 window_end_utc=(now+dt.timedelta(minutes=1)).isoformat())
+        self.c.read_file = Mock(side_effect=lambda path: path.name.encode())
+        self.c.sha = Mock(side_effect=lambda raw: {
+            b'carservice-test-preflight': '0cfee399665a0c8fcdf4f4f73909ea4f72fd0d7c25a081233ddcb5ed31b53f14',
+            b'carservice-test-deploy': 'b38b9eef01afcf2af92232d178fda6a73f6fbf74d946e228aeb14c066e1a26f9',
+        }.get(raw, 'stdout-hash'))
+        import types
+        self.d.subprocess = types.SimpleNamespace(DEVNULL=-1, PIPE=-2, run=Mock(
+            return_value=types.SimpleNamespace(returncode=1, stdout=b'')))
+        with self.assertRaisesRegex(RuntimeError, 'installed-preflight-refused'):
+            self.d.execute(a, 'e'*64)
+        self.assertFalse(any(call.args[1] == 'accepted-authority' for call in self.d.log.call_args_list))
+        self.d.subprocess.run.return_value.returncode = 0
+        self.d.execute(a, 'e'*64)
+        marker = self.d.log.call_args.args[2]
+        self.assertEqual(self.d.log.call_args.args[1], 'accepted-authority')
+        self.assertEqual(marker['protected_metadata']['status'], 'historical-equality-unverified')
+
+
 if __name__=='__main__':unittest.main()

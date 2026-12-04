@@ -1,8 +1,3 @@
-> Latest hosted run 44143882754: all 8 Gate C Docker checks PASS; Gate D passed
-> Compose/identity/stop checks, then failed in its owner reader. The diagnosed
-> fix and local Linux regressions are documented in
-> [the owner-reader investigation](FAILURE-44143882754.md). Full hosted D success is pending.
-
 # Gate C/D candidate validation package
 
 ## Provenance and comparison
@@ -20,16 +15,16 @@ authorization. No supplied operational launcher has been executed.
 All original manifest SHA-256 hashes AND byte counts were checked directly in each
 ZIP before extraction/use, then checked again after extraction. Current manifests
 are themselves pinned by `verify_candidate.py`: C is
-`a8d648c2316de103409578a998be8c52c07fc1f4b433f02647f2cd17a4d9a166` (updated test inventory), D is
-`ba09e1aa63feaabc77b94c8e639aef99d6ad000ba66b741d32cdffd22a495201`.
+`ce361e711664360d6f5a1cac5abb6aa668acbb4387e1beff7a38fb3770f1ae19` (updated test inventory), D is
+`afeb03af6c5a95fe5ffee803d60d478bd343695674a1a68e2eda6c57dcf2667d`.
 Git attributes disable byte conversion in both candidate directories.
 
 **Current C-copy comparison: no differences.** C `gate-c.py` and the dependency in D
-are byte-for-byte identical: 33241 bytes, SHA-256
-`a0fae6538c6b64e4160041c274cc4f8662e38e93b677504f867026f0f8208989`.
-Both C copies carry the same earlier correction and are unchanged by the owner-reader fix.
-The corrected D `gate-d.py` is 33802 bytes, SHA-256
-`6d32022d499bd7dc6d55dcb0223f346737e8b8f283100040e73b718fe32c67fe`.
+are byte-for-byte identical: 33269 bytes, SHA-256
+`d36ab9b02f83fe3b90a9c2c2a9a02681eaf69f849d9c7c46a620f20e6e959b95`.
+Both C copies include the separate TTY read/write fix from PR #24. Gate D pins the corrected C bytes.
+The corrected D `gate-d.py` is 35918 bytes, SHA-256
+`1772d63fc79169d759fe4aea462ee3f43baeb7bab4f14786af94d724c7fc7109`.
 The D fixture helper remains SHA-256
 `90ddda01a6aba871c10441900506889d819571069d03f2d764c867ca9940f2dc`.
 Candidate corrections and their fingerprint changes are explicitly documented in
@@ -40,8 +35,7 @@ original ZIP hashes establish import provenance, not publisher authentication.
 
 Initial PR #19 inventory: no original C/D package was present in the workspace;
 D was imported in the first PR commit. C has now been supplied separately. The
-previous missing-package blocker is resolved. The current review worktree is
-`C:\CarServiceApp\gate-c-fix`, branch `fix/gate-c-stopped-snapshot` (PR #21).
+previous missing-package blocker is resolved. PR #24 introduced the TTY correction; the TEST preparation branch adds Gate D incident disposition coverage.
 No VPS was contacted or server path inspected.
 
 `validation/carservice-gate-c/` now contains:
@@ -49,12 +43,12 @@ No VPS was contacted or server path inspected.
 | File | Bytes |
 | --- | ---: |
 | `FILE-FINGERPRINTS.txt` | 768 |
-| `CHANGES-AND-TESTS.md` | 6623 |
-| `GATE-C-EXECUTION.md` | 25612 |
+| `CHANGES-AND-TESTS.md` | 6973 |
+| `GATE-C-EXECUTION.md` | 26115 |
 | `GATE-D-PREPARATION.md` | 8382 |
 | `gate-c-approval.template.json` | 874 |
 | `gate-c-recovery.template.json` | 793 |
-| `gate-c.py` | 33241 |
+| `gate-c.py` | 33269 |
 | `test_gate_c.py` | 27182 |
 | `test_gate_c_docker.py` | 10785 |
 
@@ -63,13 +57,13 @@ No VPS was contacted or server path inspected.
 | File | Bytes |
 | --- | ---: |
 | `FILE-FINGERPRINTS.txt` | 1044 |
-| `OPERATOR.md` | 23501 |
-| `gate-c.py` | 33241 |
-| `gate-d.py` | 33802 |
+| `OPERATOR.md` | 24058 |
+| `gate-c.py` | 33269 |
+| `gate-d.py` | 35918 |
 | `ops_storage.fixture.py` | 13686 |
-| `test_gate_d.py` | 18178 |
+| `test_gate_d.py` | 24096 |
 | `cutover.template.json` | 694 |
-| `accept.template.json` | 866 |
+| `accept.template.json` | 939 |
 | `acceptance-evidence.template.json` | 343 |
 | `old-path-recover.template.json` | 889 |
 | `forward-capture.template.json` | 848 |
@@ -81,8 +75,8 @@ unfilled; no approvals, customer data, runtime environments or secrets are inven
 
 ## Workflow and disposable checks
 
-`.github/workflows/validate-gate-cd-candidate.yml` runs only on manual
-`workflow_dispatch`, using `ubuntu-24.04`, `contents: read`, and checkout without
+`.github/workflows/validate-gate-cd-candidate.yml` runs on manual
+`workflow_dispatch` or same-repository validation changes in PRs to `main`, using `ubuntu-24.04`, `contents: read`, and checkout without
 persisted credentials. No existing deployment/rehearsal workflow is modified.
 No deployment environment, VPS, SSH, PROD/STAGING access, secrets or deployment
 activation is used. This extends the PR's validation harness, not CI/CD architecture.
@@ -90,7 +84,7 @@ activation is used. This extends the PR's validation harness, not CI/CD architec
 After verifying both complete inventories and C-copy equality, it runs:
 
 1. Original `test_gate_c.py`: 34 unit tests (mocked Docker, fictional SQLite).
-2. `test_gate_d.py`: 36 unit tests (mocked lifecycle, real fictional
+2. `test_gate_d.py`: 39 unit tests (mocked lifecycle, real fictional
    SQLite/backup/restore/materialization). The added `test_owner_reader.py` runs
    10 root/UID-1654 regressions, including private ancestors, WAL/SHM, upload
    permission failures and sanitized errors, before Docker starts.
@@ -128,35 +122,28 @@ retries shutdown with PID/command identity checks. No shared daemon is signalled
 no prune is used, and no broad filesystem deletion is performed. Residual fixture
 files and daemon logs stay on the ephemeral runner until GitHub destroys it.
 Cancellation/runner loss can bypass cleanup, but no external resources persist.
-C's full fictional report stays in its private temporary directory; selected
-checks/status and D's result/version information appear in the job log.
+The PTY regression uses the real controlling terminal and confirmation function.
+Successful workflow runs publish the complete original Gate C report and the
+Gate D report with script fingerprints, Engine/Compose versions, and SHA256SUMS
+in `gate-cd-docker-pass-<run-id>-<attempt>` under Actions artifacts.
 
 ## Results and review status
 
-Run 44143882754 passed all 8 Gate C Docker checks, native Gate D Compose models,
-image/network rejection and the initial frontend/both-container stop sequence.
-It failed at the first Gate D owner read; the later storage lifecycle was not
-reached. The latest correction reproduces and fixes that failure locally on
-Ubuntu 24.04/Python 3.12. See the linked investigation for exact evidence.
+Run 44802076884 passed the earlier Gate C and Gate D disposable suites.
+Its evidence applies to the earlier script fingerprints. For PR #24, review
+the new PTY regression and Docker reports bound to the current script bytes.
+The [owner-reader investigation](FAILURE-44143882754.md) retains the historical
+failure and its reproduction.
 
-The corrected reader passes 10 real root/credential-drop regressions. All 36
-Gate D unit tests pass locally both as an unprivileged Linux user and as root.
-A private Docker 28.0.4 daemon with the runner's exact public fixture image
-reproduced original FAIL / corrected PASS after container exit. Gate C is unchanged
-and was not rerun locally. Fingerprints, byte sizes, launcher bindings, Python
-syntax, JSON templates and manual-only workflow restrictions are checked before
-publication. Local evidence does not claim the full hosted workflow is GREEN.
-
-The complete supplied C/D validation package is present in PR #21 for human
+The complete supplied C/D validation package is present in PR #24 for human
 review. This is not deployment readiness or approval. Coverage remains fictional:
 no live CLI cutover/acceptance/forward repair, installed preflight, custody proof
 or real release-image migration is claimed.
 
 ## Exact next action
 
-Open GitHub **Actions → Gate C-D candidate disposable validation → Run workflow**,
-select **`fix/gate-c-stopped-snapshot` at the updated PR #21 tip**, and confirm
-**Run workflow**. No inputs or deployment secrets are needed. Rerunning the old
-failed job tests the old commit. Require the new owner-reader regression step and
-all C/D Docker/Compose/storage steps to pass. This manual validation workflow
-already exists on the default branch; deployment workflows remain untouched.
+Open the validation check on the updated PR #24 tip. For a manual run, open
+**Actions → Gate C-D candidate disposable validation → Run workflow** and
+select **`fix/gate-c-tty-confirm`**. Require both PTY tests and the Docker and
+storage checks to pass, and review both reports before using their hashes in
+operator readiness evidence. No inputs or deployment secrets are needed.
