@@ -293,6 +293,8 @@ class AppendedMigrationTests(unittest.TestCase):
                 previous = {n: dict(id=n, image=n, status="running") for n in deploy.SERVICES}
                 stopped = {n: dict(v,status="exited") for n,v in previous.items()}
                 def cmd(*args, **kwargs):
+                    if fail == "migration" and "up" in args and args[-1] == "backend":
+                        raise ValueError("fixture backend migration failed")
                     if "get-url" in args: return "https://github.com/MTZBRN/CarServiceApp.git"
                     if "config" in args: return json.dumps({"services": {n: {"image": n} for n in previous}})
                     if "archive" in args: Path(next(x[9:] for x in args if x.startswith("--output="))).touch()
@@ -320,7 +322,7 @@ class AppendedMigrationTests(unittest.TestCase):
                 mock("verify_migration_history",side_effect=lambda x: x)
                 stack.enter_context(patch.object(deploy.storage,"backup",return_value=root))
                 stack.enter_context(patch.object(deploy.storage,"database_info",return_value={}))
-                rehearse = mock("rehearse_backup",side_effect=ValueError(fail) if fail in ("backup","migration") else None)
+                rehearse = mock("rehearse_backup",side_effect=ValueError(fail) if fail == "backup" else None)
                 mock("smoke",side_effect=[None,ValueError("health")])
                 commit = mock("persist_policy")
                 if fail == "interrupted": (root/"in-progress").touch()
@@ -333,7 +335,12 @@ class AppendedMigrationTests(unittest.TestCase):
                 commit.assert_not_called()
                 if fail != "concurrent": self.assertTrue((root/"in-progress").exists())
                 if fail in ("interrupted","concurrent"): rehearse.assert_not_called()
-                else: rehearse.assert_called_once()
+                else:
+                    rehearse.assert_called_once()
+                    run_id = (root/"in-progress").read_text().strip()
+                    record = json.loads((root/(run_id+".json")).read_text())
+                    self.assertEqual(record["stage"], {"backup":"verifying-backup",
+                        "migration":"starting-backend","health":"starting-frontend"}[fail])
 
 
 if __name__ == "__main__":

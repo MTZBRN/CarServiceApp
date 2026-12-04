@@ -495,7 +495,8 @@ def adopt_backup_sidecars(absent):
         try:
             info = os.fstat(fd)
             require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
-                    and info.st_uid == info.st_gid == 0, "unexpected TEST backup sidecar")
+                    and (info.st_uid, info.st_gid) in ((0, 0), (1654, 1654)),
+                    "unexpected TEST backup sidecar")
             require(path.name.endswith("-shm") or info.st_size == 0, "unexpected nonempty new TEST WAL")
             os.fchown(fd, 1654, 1654)
             os.fchmod(fd, 0o600)
