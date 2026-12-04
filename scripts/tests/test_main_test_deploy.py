@@ -15,8 +15,9 @@ OTHER_SHA = "b" * 40
 TREE = "c" * 40
 POLICY = {
     "mode": "continuous-test-v1", "branch": "main", "storage_layout": "test-root-v1",
-    "migrations_tree": TREE, "migrations": ["001_Fictional"],
-    **dict.fromkeys(("frozen_compose_sha256", "compose_sha256", "env_sha256"), "d" * 64),
+    "migrations_tree": TREE, "migrations": ["20260101000000_Fictional"],
+    **dict.fromkeys(("frozen_compose_sha256", "compose_sha256", "env_sha256",
+                    "gate_d_acceptance_sha256"), "d" * 64),
 }
 
 
@@ -30,9 +31,11 @@ class MainDeploymentTests(unittest.TestCase):
         ):
             with self.subTest(sha=sha, current=current, tree=tree):
                 with patch.object(deploy, "check_activation"), \
+                     patch.object(deploy, "check_gate_d_acceptance"), \
                      patch.object(deploy, "read_continuous_policy", return_value=POLICY), \
                      patch.object(deploy, "validate_configuration_approval"), \
-                     patch.object(deploy, "run", side_effect=["", current, "commit", tree, "tree"]) as command, \
+                     patch.object(deploy, "run", side_effect=["", current, "commit", tree, "tree",
+                                  "20260101000000_Fictional.cs\n20260101000000_Fictional.Designer.cs"]) as command, \
                      patch.object(deploy, "check_ci") as ci:
                     if allowed:
                         deploy.check_release(["git"], sha, Path("continuous-policy.json"), POLICY, Path("frozen"))
@@ -63,12 +66,44 @@ class MainDeploymentTests(unittest.TestCase):
     def test_policy_or_configuration_change_prevents_release(self):
         for current in ({**POLICY, "migrations_tree": OTHER_SHA}, POLICY):
             with self.subTest(policy=current), patch.object(deploy, "check_activation"), \
+                 patch.object(deploy, "check_gate_d_acceptance"), \
                  patch.object(deploy, "read_continuous_policy", return_value=current), \
                  patch.object(deploy, "trusted"), patch.object(deploy.storage, "safe_path"), \
                  patch.object(deploy.storage, "digest", return_value="wrong"), patch.object(deploy, "run") as command:
                 with self.assertRaises(deploy.Refused):
                     deploy.check_release(["git"], SHA, Path("continuous-policy.json"), POLICY, Path("frozen"))
                 command.assert_not_called()
+
+    def test_gate_d_acceptance_must_exist_and_match_policy_before_release(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            marker = root / "gate-d" / "accepted-authority.json"
+            marker.parent.mkdir()
+            with patch.object(deploy, "STATE", root), patch.object(deploy, "check_activation"), \
+                 patch.object(deploy, "read_continuous_policy", return_value=POLICY), \
+                 patch.object(deploy, "trusted"), patch.object(deploy, "run") as command:
+                for content in (None, b'{"fixture":true}'):
+                    if content is not None:
+                        marker.write_bytes(content)
+                    with self.assertRaisesRegex(deploy.Refused, "Gate D acceptance"):
+                        deploy.check_release(["git"], SHA, Path("policy"), POLICY, Path("frozen"))
+                command.assert_not_called()
+                deploy.check_gate_d_acceptance({
+                    "gate_d_acceptance_sha256": deploy.storage.digest(marker),
+                })
+
+    def test_release_refuses_older_newer_or_unpaired_migration_files(self):
+        current = "20260101000000_Fictional"
+        newer = "20260102000000_Newer"
+        pairs = [current + ".cs", current + ".Designer.cs"]
+        for files, accepted in ((pairs, True), ([], False), (pairs[:1], False),
+                                (pairs + [newer + ".cs", newer + ".Designer.cs"], False)):
+            with self.subTest(files=files), patch.object(deploy, "run", return_value="\n".join(files)):
+                if accepted:
+                    deploy.check_migration_inventory(["git"], TREE, [current])
+                else:
+                    with self.assertRaisesRegex(deploy.Refused, "release migration inventory"):
+                        deploy.check_migration_inventory(["git"], TREE, [current])
 
     def test_missing_activation_refuses_before_remote_commands(self):
         with tempfile.TemporaryDirectory() as directory:

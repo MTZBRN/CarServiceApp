@@ -257,7 +257,7 @@ def read_continuous_policy(path):
     require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= 65536,
             "unsafe TEST continuous policy")
     policy = json.loads(path.read_text())
-    digests = ("frozen_compose_sha256", "compose_sha256", "env_sha256")
+    digests = ("frozen_compose_sha256", "compose_sha256", "env_sha256", "gate_d_acceptance_sha256")
     require(isinstance(policy, dict) and set(policy) == {
         "mode", "branch", "storage_layout", "migrations_tree", "migrations", *digests,
     } and policy["mode"] == "continuous-test-v1" and policy["branch"] == RELEASE_BRANCH
@@ -272,10 +272,31 @@ def read_continuous_policy(path):
     return policy
 
 
+def check_gate_d_acceptance(policy):
+    marker = STATE / "gate-d" / "accepted-authority.json"
+    require(marker.is_file(), "Gate D acceptance required")
+    trusted(marker, private=True)
+    info = marker.stat()
+    require(info.st_nlink == 1 and 0 < info.st_size <= 65536
+            and storage.digest(marker) == policy["gate_d_acceptance_sha256"],
+            "Gate D acceptance fingerprint mismatch")
+
+
+def check_migration_inventory(git, tree, expected):
+    files = run(*git, "ls-tree", "--name-only", tree).splitlines()
+    entries = [name.removesuffix(".cs") for name in files
+               if re.fullmatch(r"[0-9]{14}_[A-Za-z0-9_]+\.cs", name)]
+    designers = {name.removesuffix(".Designer.cs") for name in files
+                 if re.fullmatch(r"[0-9]{14}_[A-Za-z0-9_]+\.Designer\.cs", name)}
+    require(sorted(entries) == expected and set(entries) == designers,
+            "release migration inventory differs from accepted TEST")
+
+
 def check_release(git, sha, policy_path, policy, frozen):
     check_activation()
     require(SHA.fullmatch(sha) and read_continuous_policy(policy_path) == policy,
             "TEST continuous policy changed")
+    check_gate_d_acceptance(policy)
     validate_configuration_approval(policy, frozen)
     ref = "refs/heads/" + RELEASE_BRANCH
     tracking = "refs/remotes/origin/" + RELEASE_BRANCH
@@ -285,6 +306,7 @@ def check_release(git, sha, policy_path, policy, frozen):
     tree = run(*git, "rev-parse", "--verify", f"{sha}:{MIGRATIONS_PATH}")
     require(tree == policy["migrations_tree"] and run(*git, "cat-file", "-t", tree) == "tree",
             "migration sources changed; separate TEST review required")
+    check_migration_inventory(git, tree, policy["migrations"])
     check_ci(sha)
 
 

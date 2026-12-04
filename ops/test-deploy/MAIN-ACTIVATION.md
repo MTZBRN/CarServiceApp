@@ -28,6 +28,8 @@ procedure before requesting another run.
    preflight, storage helper, reviewed frozen Compose, native baseline,
    environment and backup paths. Verify installed bytes, run the installed
    preflight against accepted TEST, and verify refusal with the gates closed.
+   Gate D must finish acceptance with the existing pinned helper. Keep its
+   root-private `gate-d/accepted-authority.json` for the standing policy.
    Preserve the existing forced command, key restrictions and exact sudo rule
    for `carservice-test-ci`. The updated forced command accepts only
    `deploy-test main <40 lowercase hex>` and sends only the SHA to sudo.
@@ -63,11 +65,17 @@ from the reviewed, accepted TEST baseline:
 | `compose_sha256` | SHA-256 of the native baseline Compose JSON |
 | `frozen_compose_sha256` | SHA-256 of the installed frozen Compose |
 | `env_sha256` | SHA-256 of the installed private TEST environment |
+| `gate_d_acceptance_sha256` | SHA-256 of the root-private `/var/lib/carservice-test-deploy/gate-d/accepted-authority.json` from successful Gate D acceptance |
 | `migrations` | Complete ordered EF migration IDs already applied to accepted TEST |
 | `migrations_tree` | Git tree ID of `Backend/CarServiceShop/CarServiceShop/Migrations` at the reviewed tip |
 
 Obtain the tree ID in the reviewed repository with
 `git rev-parse --verify <reviewed-tip>:Backend/CarServiceShop/CarServiceShop/Migrations`.
+Compare the ordered migration IDs in the accepted TEST history with the
+reviewed release sources before enabling either gate. A different history
+requires a separate release reconciliation, even when CI is green. The
+server verifies the accepted marker's fingerprint and the source migration
+inventory before building and again before stopping TEST.
 The policy admits successive protected `main` tips with successful exact-SHA
 push CI while the pinned configuration and migration sources match. Keep EF
 migration sources in the pinned directory. The release code still relies on
