@@ -223,7 +223,8 @@ def containers():
 
 def migration_state(db=None):
     with closing(storage.readonly(DB if db is None else db)) as con:
-        return [row[0] for row in con.execute('SELECT MigrationId FROM __EFMigrationsHistory ORDER BY MigrationId')]
+        # EF inserts history entries in application order; sorting by ID would hide reordering.
+        return [row[0] for row in con.execute('SELECT MigrationId FROM __EFMigrationsHistory ORDER BY rowid')]
 
 
 def verify_migration_history(expected):

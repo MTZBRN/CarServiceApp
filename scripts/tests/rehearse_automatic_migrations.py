@@ -91,7 +91,7 @@ def main():
             con.execute("INSERT INTO ServiceJobs(Id,VehicleId,Date,Description,LaborCost,IsCompleted) VALUES(1,1,'2026-01-01','Fixture',100,0)")
         (uploads/"fixture.txt").write_text("fictional upload")
         os.chown(uploads/"fixture.txt", 1654, 1654)
-        cmd(*dc,"start","--wait")
+        cmd(*dc,"up","-d","--no-build","--wait","--wait-timeout","180")
         original_run = d.run
         def local_fetch(*args, **kwargs):
             if list(args[:4]) == [*git, "fetch"]:

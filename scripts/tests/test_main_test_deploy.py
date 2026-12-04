@@ -1,4 +1,5 @@
 """Exercise the installed main revision contract without network or Docker."""
+from contextlib import closing
 import datetime as dt
 import json
 from pathlib import Path
@@ -242,6 +243,41 @@ class AppendedMigrationTests(unittest.TestCase):
                 else:
                     with self.assertRaises(deploy.Refused):
                         deploy.appended_inventory([], TREE, policy)
+
+    def test_history_insertion_order_and_existing_row_values(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            uploads = root/"uploads"
+            uploads.mkdir()
+            (root/"manifest.json").write_text('{"uploads":[]}')
+            backup, live = root/"database.sqlite", root/"live.db"
+            with closing(sqlite3.connect(backup)) as conn, conn:
+                conn.executescript("""
+                    CREATE TABLE __EFMigrationsHistory(MigrationId TEXT PRIMARY KEY);
+                    INSERT INTO __EFMigrationsHistory VALUES ('001');
+                    CREATE TABLE Cars(Id INTEGER PRIMARY KEY, Plate TEXT);
+                    INSERT INTO Cars VALUES(1,'FICTIONAL');
+                """)
+                with closing(sqlite3.connect(live)) as target:
+                    conn.backup(target)
+            with closing(sqlite3.connect(live)) as conn, conn:
+                conn.executescript("ALTER TABLE Cars ADD Intake TEXT NULL; INSERT INTO __EFMigrationsHistory VALUES ('002');")
+                schema = [list(row) for row in conn.execute("SELECT type,name,tbl_name,sql FROM sqlite_schema "
+                                                            "WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name")]
+            deploy.validate_result(live, uploads, root, ["001","002"], schema)
+            with closing(sqlite3.connect(live)) as conn, conn:
+                conn.execute("UPDATE Cars SET Plate='CHANGED'")
+            with self.assertRaisesRegex(deploy.Refused, "records changed"):
+                deploy.validate_result(live, uploads, root, ["001","002"], schema)
+            with closing(sqlite3.connect(live)) as conn, conn:
+                conn.execute("DELETE FROM __EFMigrationsHistory WHERE MigrationId='001'")
+                conn.execute("INSERT INTO __EFMigrationsHistory VALUES ('001')")
+            self.assertEqual(["002","001"], deploy.migration_state(live))
+
+    def test_non_test_projects_refused_before_any_docker_command(self):
+        for project in ("carserviceapp-prod", "carserviceapp-staging"):
+            with self.subTest(project=project), self.assertRaisesRegex(deploy.Refused, "unexpected TEST services"):
+                deploy.validate_model({"name":project,"services":{}}, "fixture")
 
     def test_failed_release_never_advances_policy_or_retries(self):
         from contextlib import ExitStack, nullcontext
