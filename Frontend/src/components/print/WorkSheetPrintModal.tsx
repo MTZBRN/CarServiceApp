@@ -33,7 +33,7 @@ const WorksheetPrintModal: React.FC<Props> = ({ job, vehicle, onClose }) => {
   const date = new Date(job.date).toLocaleDateString('hu-HU');
   const company = historyMissing ? 'A korábbi cégadatok nem állnak rendelkezésre.' : settings?.companyName;
   const handlePrint = useReactToPrint({ contentRef: componentRef, ignoreGlobalStyles: true,
-    pageStyle: printStyles, documentTitle: `Munkalap_${vehicle.licensePlate}` });
+    pageStyle: printStyles + `\n@page { @top-center { content: "Munkalap – folytatás · ${CSS.escape(serial)} · ${CSS.escape(vehicle.licensePlate)}"; } }`, documentTitle: `Munkalap_${vehicle.licensePlate}` });
   const yesNo = (value?: boolean | null) => value == null ? 'Nincs rögzítve' : value ? 'Igen' : 'Nem';
   return <DialogSurface title="Munkalap nyomtatási előnézet" onClose={onClose} className="worksheet-preview">
     <div className="worksheet-preview-panel">
@@ -65,17 +65,17 @@ const WorksheetPrintModal: React.FC<Props> = ({ job, vehicle, onClose }) => {
           <Field label="Megrendelt munkák" value={intake.workCategories?.join(', ')}/>
           <div className="print-work-description">{job.description}</div>
           <div className="sheet-row"><Field label="Kiszerelt alkatrészeket kéri" value={yesNo(intake.removedPartsRequested)}/><Field label="Átadott anyagok" value={intake.customerMaterials}/></div>
-          <div className="sheet-row"><Field label="Vállalási határidő" value={intake.deadline}/><Field label="Várható javítási költség (nettó)" value={intake.estimatedNetCost == null ? null : money(intake.estimatedNetCost)}/></div>
+          <div className="sheet-row"><Field label="Vállalási határidő" value={intake.deadline ? intake.deadline.replace(/-/g, '. ') + '.' : null}/><Field label="Várható javítási költség (nettó)" value={intake.estimatedNetCost == null ? null : money(intake.estimatedNetCost)}/></div>
           <p className="declaration"><b>Megrendelő nyilatkozata:</b> Az Adatvédelmi Szabályzatban illetve Vállalási Szabályzatban foglaltakat megismertem, tudomásul vettem és ennek ismeretében rendelem meg a munka elvégzését. Tudomásul veszem, hogy az általam hozott anyagokra, alkatrészekre a vállalkozó garanciát nem vállal. A jármű készre jelentése után legkésőbb 3 munkanapon belül köteles vagyok a járművet elszállítani (számla kiegyenlítése után), ezen túl a vállalkozó tárolási díjat számíthat fel. A jármű javítása után esetenként közúti próbára kerülhet sor, melyhez hozzájárulok.</p>
           <div className="sheet-row signatures"><div>A jármű fenti munkáit megrendelem és átadom:<span>(megrendelő)</span></div>
             <div>A járművet átvettem:<span>(vállalkozó képviselője)</span></div></div>
-          <Field label="Megrendelő észrevételei" value={intake.observations}/>
+          <div className="observations"><Field label="Megrendelő észrevételei" value={intake.observations}/></div>
           <div className="sheet-row signatures"><div>Átadó: a javított jármű átadása<span>Kelt: ........................</span></div><div>Átvevő: a javított jármű átvétele<span>Kelt: ........................</span></div></div>
         </section>
         <section className="print-cost-page">
           <h2>FELHASZNÁLT ALKATRÉSZEK ÉS JAVÍTÁSI KÖLTSÉGEK</h2>
           <p><strong>{company}</strong><br/>{vehicle.make} {vehicle.model} · {date} · {job.isCompleted ? 'Befejezett' : 'Nyitott'}</p>
-          <table className="print-costs" aria-label="Mentett munkalap költségei"><colgroup><col/><col/><col/><col/><col/></colgroup><thead><tr><th colSpan={5}>Munkalap #{job.id} · {serial} · {vehicle.licensePlate}</th></tr>
+          <table className="print-costs" aria-label="Mentett munkalap költségei"><colgroup><col/><col/><col/><col/><col/></colgroup><thead><tr><th colSpan={5}>{serial} · {vehicle.licensePlate}</th></tr>
             <tr>{['Megnevezés','Cikkszám','Mennyiség','Egységár','Összesen'].map(s => <th key={s}>{s}</th>)}</tr></thead>
             <tbody>{job.jobParts.map((p,i) => <tr key={p.id ?? i}><td>{p.partName}</td><td>{p.partNumber || '—'}</td>
               <td>{p.quantity}</td><td>{money(p.unitPrice)}</td><td>{money(p.quantity*p.unitPrice)}</td></tr>)}

@@ -29,9 +29,16 @@ for (const fixture of cases) {
     const vehicle = await create('/Vehicle', {
       customerId: customer.id, licensePlate: 'PDF-' + fixture.name, make: 'Ford', model: 'Focus', year: 2020, vin:'TEST0000000000001',
     });
-    const jobParts = Array.from({ length: fixture.parts }, (_, index) => ({
-      partName: `PDF-Part-${String(index + 1).padStart(3, '0')}`, quantity: 2, unitPrice: 137,
-    }));
+    const jobParts = Array.from({ length: fixture.parts }, (_, index) => {
+      const suffix = String(index + 1).padStart(3, '0');
+      const names = ['Első kerékcsapágykészlet integrált fordulatszám-érzékelővel',
+        'Pollenszűrő aktívszén-betéttel', 'Hátsó féknyereg vezetőcsapjának javítókészlete'];
+      return {
+        partName: fixture.parts === 1 ? 'Olajszűrő' : `${names[index % names.length]} (${suffix})`,
+        partNumber: fixture.parts > 1 ? `HUFR2026ABS009875432100${suffix}` : undefined,
+        quantity: 2, unitPrice: 137,
+      };
+    });
     const previousSettings = await (await request.get(api + '/Settings', { headers })).json();
     const settingsA = await create('/Settings', { companyName: 'GTA Szerviz Kft.', address:'2083 Solymár, Minta utca 12.', phone:'+36 1 555 0100', taxNumber:'00000000-0-00', version: previousSettings.version });
     const captured = fixture.name === 'one-part';
@@ -41,7 +48,7 @@ for (const fixture of cases) {
       companyName: 'W'.repeat(200), address: 'R'.repeat(500), phone: '7'.repeat(50),
       taxNumber: '8'.repeat(50), email: 'w'.repeat(64)+'@'+'w'.repeat(63)+'.'+'w'.repeat(63)+'.'+'w'.repeat(61),
     } : { companyName:'Fixture Garage B' };
-    if (captured) await create('/parts', { partNumber:'FIX-137', name:'PDF-Part-001', netPrice:93, grossPrice:137, stockQuantity:8 });
+    if (captured) await create('/parts', { partNumber:'FIX-137', name:'Olajszűrő', netPrice:93, grossPrice:137, stockQuantity:8 });
     const lines = Array.from({ length: fixture.lines }, (_, index) =>
       `Műhelyellenőrzés ${String(index + 1).padStart(3, '0')}: fékek és futómű átvizsgálása.`);
     const job = await create('/ServiceJobs', {
@@ -150,7 +157,14 @@ for (const fixture of cases) {
     console.log(`${fixture.name}: ${pages.length} A4 PDF page(s)`);
     if (fixture.twoPages) expect.soft(pages).toHaveLength(2);
     else expect.soft(pages.length).toBeGreaterThan(1);
-    for (const pdfPage of pages) {
+    const serial = `GTA-${new Date(job.date).getFullYear()}-${job.id}`;
+    for (const [index, pdfPage] of pages.entries()) {
+      const text = pdfPage.text.replace(/\s+/g,' ');
+      expect(text).toContain(`${index + 1} / ${pages.length}. oldal`);
+      expect(text).toContain(serial);
+      expect(text).toContain(vehicle.licensePlate);
+      if (index > 0) expect(text).toContain('Munkalap – folytatás');
+      else expect(text).not.toContain('folytatás');
       expect.soft(Math.abs(pdfPage.width - 595.28)).toBeLessThan(2);
       expect.soft(Math.abs(pdfPage.height - 841.89)).toBeLessThan(2);
       expect.soft(pdfPage.text.trim()).not.toBe('');
@@ -163,7 +177,7 @@ for (const fixture of cases) {
       'A jármű fenti munkáit megrendelem és átadom:', '(megrendelő)', '(vállalkozó képviselője)',
       'Próba Ágnes', 'Minta tér 12.', 'Munkalapmelléklet', 'Nem számla', 'Munkadíj', '499 Ft', 'Végösszeg',
       new Intl.NumberFormat('hu-HU').format(fixture.parts * 274 + 499).replace(/\s+/g, ' ') + ' Ft',
-      ...lines, ...jobParts.map(part => part.partName),
+      ...lines,
     ]) expect.soft(content).toContain(value);
     expect.soft(content).not.toMatch(/localhost|127\.0\.0\.1|Original description|PDF Test Customer/);
     if (!legacy) {
@@ -173,6 +187,7 @@ for (const fixture of cases) {
       expect(content).toContain('Olajszűrő');
       expect(content).toContain('TEST0000000000001');
       expect(content).toContain('3/4');
+      expect(content).toContain('2026. 12. 10.');
     }
     if (!legacy) expect(content.replace(/\s/g,'')).toContain((captured ? 'GTA Szerviz Kft.' : company.companyName).replace(/\s/g,''));
     if (fixture.name === 'long-company') {
@@ -180,7 +195,8 @@ for (const fixture of cases) {
     }
     const costText = pages.slice(1).map(p=>p.text).join(' ').replace(/\s+/g,' ');
     for (const part of jobParts) {
-      expect(costText).toContain(part.partName+' '+(captured ? 'FIX-137' : '—')+' 2 137 Ft 274 Ft');
+      const expectedRow = [part.partName, captured ? 'FIX-137' : part.partNumber ?? '—', '2', '137 Ft', '274 Ft'].join('');
+      expect(costText.replace(/\s/g,'')).toContain(expectedRow.replace(/\s/g,''));
     }
     expect(costText).toContain('Munkadíj: 499 Ft');
     const total = new Intl.NumberFormat('hu-HU').format(fixture.parts * 274 + 499).replace(/\s/g,' ');
@@ -188,9 +204,14 @@ for (const fixture of cases) {
     expect(content).not.toMatch(/\b93 Ft|beszerzési|kedvezmény|árrés|purchase cost|discount|margin|17[.,]35|31[.,]79/i);
     expect(content).not.toContain(captured ? 'Fixture Garage B' : 'GTA Szerviz Kft.');
     if (legacy) expect(content).not.toContain('Fixture Garage B');
+    expect(costText).not.toContain('Munkalap #');
     const costStart = pages.findIndex(p => p.text.includes('Egységár'));
     expect(costStart).toBeGreaterThan(pages.findIndex(p => p.text.includes('Átvevő:')));
     if (fixture.twoPages) expect(costStart).toBe(1);
+    if (fixture.name === 'long-description') {
+      expect(pages.slice(1, costStart).some(p => p.text.includes(lines.at(-1)!))).toBe(true);
+      expect(pages.slice(1, costStart).some(p => p.text.includes('Átvevő:'))).toBe(true);
+    }
     const ordering = pages.find(p => p.text.includes('A járművet átvettem:'));
     expect.soft(ordering?.text).toContain('(vállalkozó képviselője)');
     const handover = pages.find(p => p.text.includes('Átadó:'));
@@ -199,7 +220,7 @@ for (const fixture of cases) {
     const totals = pages.find(p => p.text.includes('Alkatrészek összesen'));
     expect.soft(totals?.text).toContain('Végösszeg');
     if (fixture.name === 'many-parts') {
-      for (const p of pages.filter(p => /PDF-Part-\d{3}/.test(p.text))) {
+      for (const p of pages.filter(p => p.text.includes('HUFR2026'))) {
         expect.soft(p.text).toContain('Mennyiség');
         expect.soft(p.text).toContain('GTA-');
       }
