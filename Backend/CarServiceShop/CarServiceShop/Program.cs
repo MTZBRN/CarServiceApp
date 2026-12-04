@@ -15,6 +15,13 @@ if (args is ["--healthcheck"])
     return;
 }
 
+// Offline release inspection only. No configured database or credentials are used.
+if (args is ["--describe-test-migrations", var baseline])
+{
+    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(TestMigrationPlan.Describe(baseline)));
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Explicit development-only offline recovery: no HTTP listener and no signing key required.

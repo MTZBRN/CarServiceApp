@@ -13,6 +13,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           global-json-file: global.json
@@ -27,9 +28,13 @@ jobs:
         working-directory: Frontend
       - name: Deployment, storage and Compose checks
         run: |
-          python -m unittest discover -s scripts/tests -p 'test_main_test_deploy.py'
-          python -m unittest discover -s scripts/tests -p 'test_ops_storage.py'
+          python -m unittest discover -s scripts/tests
           node scripts/tests/check-compose.mjs
+      - name: Rehearse automatic TEST migrations on disposable Docker
+        if: github.event_name == 'pull_request'
+        run: |
+          test -z "$(docker ps -aq)"
+          sudo python3 scripts/tests/rehearse_automatic_migrations.py
       - name: Browser, PDF, session and authorization regressions
         working-directory: Frontend
         run: |
