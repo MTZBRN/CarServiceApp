@@ -50,6 +50,9 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<ServiceJob>().Property(j => j.CompanyHistory)
             .HasConversion<string>().HasDefaultValue(CompanyHistory.HistoricalUnavailable)
             .ValueGeneratedNever();
+        modelBuilder.Entity<ServiceJob>().Property(j => j.Intake).HasConversion(
+            intake => System.Text.Json.JsonSerializer.Serialize(intake, (System.Text.Json.JsonSerializerOptions?)null),
+            json => System.Text.Json.JsonSerializer.Deserialize<WorksheetIntake>(json, (System.Text.Json.JsonSerializerOptions?)null));
         modelBuilder.Entity<ServiceJob>().Property(j => j.CompanySnapshot).HasConversion(
             value => System.Text.Json.JsonSerializer.Serialize(value, (System.Text.Json.JsonSerializerOptions?)null),
             json => System.Text.Json.JsonSerializer.Deserialize<CompanySnapshot>(json, (System.Text.Json.JsonSerializerOptions?)null));

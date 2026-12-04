@@ -33,6 +33,7 @@ public class ServiceJob : CarServiceShop.Data.IVersioned
     public string Description { get; set; } = string.Empty;
     public int LaborCost { get; set; }
     public bool IsCompleted { get; set; } = false;
+    public WorksheetIntake? Intake { get; set; }
     public int? OdometerKm { get; set; }
     public string? PowertrainCode { get; set; }
     public CompanyHistory CompanyHistory { get; internal set; } = CompanyHistory.Pending;

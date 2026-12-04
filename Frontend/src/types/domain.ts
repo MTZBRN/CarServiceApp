@@ -40,7 +40,23 @@ export interface JobPart {
 
 // --- ITT A LÉNYEG! ---
 export type PowertrainCode = 'petrol' | 'diesel' | 'hybrid' | 'electric' | 'lpg' | 'cng' | 'other';
+export interface WorksheetIntake {
+  customerRole?: string | null;
+  fuelLevel?: string | null;
+  accessories?: string | null;
+  notes?: string | null;
+  damage?: string | null;
+  damageDescription?: string | null;
+  photosTaken?: boolean | null;
+  workCategories?: string[] | null;
+  removedPartsRequested?: boolean | null;
+  customerMaterials?: string | null;
+  deadline?: string | null;
+  estimatedNetCost?: number | null;
+  observations?: string | null;
+}
 export interface ServiceJob {
+  intake?: WorksheetIntake | null;
   odometerKm?: number | null;
   powertrainCode?: PowertrainCode | null;
   companyHistory?: 'Pending' | 'Captured' | 'HistoricalUnavailable';

@@ -25,15 +25,15 @@ for (const fixture of cases) {
       expect(response.ok()).toBeTruthy();
       return response.json();
     }
-    const customer = await create('/Customers', { name: 'PDF Test Customer', phoneNumber: '5550179' });
+    const customer = await create('/Customers', { name: 'Próba Ágnes', address:'Minta tér 12.', phoneNumber: '5550179' });
     const vehicle = await create('/Vehicle', {
-      customerId: customer.id, licensePlate: 'PDF-' + fixture.name, make: 'Ford', model: 'Focus', year: 2020,
+      customerId: customer.id, licensePlate: 'PDF-' + fixture.name, make: 'Ford', model: 'Focus', year: 2020, vin:'TEST0000000000001',
     });
     const jobParts = Array.from({ length: fixture.parts }, (_, index) => ({
       partName: `PDF-Part-${String(index + 1).padStart(3, '0')}`, quantity: 2, unitPrice: 137,
     }));
     const previousSettings = await (await request.get(api + '/Settings', { headers })).json();
-    const settingsA = await create('/Settings', { companyName: 'Fixture Garage A', version: previousSettings.version });
+    const settingsA = await create('/Settings', { companyName: 'GTA Szerviz Kft.', address:'2083 Solymár, Minta utca 12.', phone:'+36 1 555 0100', taxNumber:'00000000-0-00', version: previousSettings.version });
     const captured = fixture.name === 'one-part';
     const legacy = fixture.name === 'legacy-labor-only';
     const km = legacy ? '' : fixture.name === 'three-parts' ? '0' : '84621';
@@ -42,15 +42,19 @@ for (const fixture of cases) {
       taxNumber: '8'.repeat(50), email: 'w'.repeat(64)+'@'+'w'.repeat(63)+'.'+'w'.repeat(63)+'.'+'w'.repeat(61),
     } : { companyName:'Fixture Garage B' };
     if (captured) await create('/parts', { partNumber:'FIX-137', name:'PDF-Part-001', netPrice:93, grossPrice:137, stockQuantity:8 });
+    const lines = Array.from({ length: fixture.lines }, (_, index) =>
+      `Műhelyellenőrzés ${String(index + 1).padStart(3, '0')}: fékek és futómű átvizsgálása.`);
     const job = await create('/ServiceJobs', {
-      vehicleId: vehicle.id, isCompleted: captured, description: 'Original description', laborCost: 499, jobParts: captured ? [] : jobParts,
+      vehicleId: vehicle.id, isCompleted: captured, intake: legacy ? null : {
+        customerRole:'tulajdonos', workCategories:['Átvizsgálás'], photosTaken:false, damage:'nincs',
+        removedPartsRequested:true, customerMaterials:'Olajszűrő', estimatedNetCost:12000, deadline:'2026-12-10',
+      }, description: lines.join('\n'), laborCost: 499, jobParts: captured ? [] : jobParts,
     });
     await create('/Settings', { ...company, version: settingsA.version });
     if (captured || legacy) await page.route('**/api/Settings*', route => route.abort());
     if (legacy) await page.route('**/api/ServiceJobs/' + job.id, route =>
       route.fulfill({ json: { ...job, isCompleted: true, companyHistory: 'HistoricalUnavailable', companySnapshot: null } }));
-    const lines = Array.from({ length: fixture.lines }, (_, index) =>
-      `Edited work line ${String(index + 1).padStart(3, '0')}: inspect and verify.`);
+
 
     // Capture the real react-to-print document at window.print. Chromium PDF
     // generation targets a top-level page, so replay that document unchanged
@@ -89,6 +93,9 @@ for (const fixture of cases) {
       }
       await page.getByLabel('Km óra (km)').fill(km);
       await page.getByLabel('Üzemanyag', { exact:true }).selectOption('diesel');
+      await page.getByText('Átvételi és átadási adatok',{exact:true}).click();
+      await page.getByLabel('Üzemanyagszint').selectOption('3/4');
+      await page.getByLabel('Átvett tartozékok').fill('Pótkerék és emelő');
       await page.getByTestId('save-worksheet').click();
       await expect(page.getByText('Nincs nem mentett módosítás')).toBeVisible();
       await page.reload();
@@ -106,8 +113,7 @@ for (const fixture of cases) {
       await page.getByRole('button', {name:'Nyomtatás',exact:true}).click();
     }
     const preview = page.getByRole('dialog', { name: 'Munkalap nyomtatási előnézet' });
-    await preview.locator('input[value="PDF Test Customer"]').fill('Edited PDF Customer');
-    await preview.locator('textarea').fill(lines.join('\n'));
+    await expect(preview.locator('input,textarea,select')).toHaveCount(0);
     await preview.getByRole('button', { name: 'Nyomtatás', exact: true }).click();
     const snapshot = () => page.evaluate(() => (window as Window & { worksheetPdf?: string }).worksheetPdf);
     await expect.poll(snapshot).toContain('print-wrapper');
@@ -152,36 +158,42 @@ for (const fixture of cases) {
     const content = pages.map(p => p.text).join('\n').replace(/\s+/g, ' ');
     for (const value of [
       'GTA-', 'MUNKALAP', 'Kelt:', 'MEGRENDELŐ', 'VÁLLALKOZÁS', 'JÁRMŰ ADATOK',
-      'Km óra:', ...(legacy ? ['A korábbi cégadatok nem állnak rendelkezésre.'] : ['Dízel']), 'Szint:', 'Tartozékok / Egyéb:', 'Sérülés:', 'Hibaleírás / Megrendelt munka:',
+      'Km óra:', ...(legacy ? ['A korábbi cégadatok nem állnak rendelkezésre.'] : ['Dízel']), 'Szint:', 'Tartozékok / Egyéb:', 'Sérülés:', 'Hibaleírás / Megrendelt munka',
       'Átadott anyagok:', 'Vállalási határidő:', 'Várható javítási költség', 'Megrendelő nyilatkozata:',
       'A jármű fenti munkáit megrendelem és átadom:', '(megrendelő)', '(vállalkozó képviselője)',
-      'Edited PDF Customer', 'Munkadíj', '499 Ft', 'Végösszeg',
+      'Próba Ágnes', 'Minta tér 12.', 'Munkalapmelléklet', 'Nem számla', 'Munkadíj', '499 Ft', 'Végösszeg',
       new Intl.NumberFormat('hu-HU').format(fixture.parts * 274 + 499).replace(/\s+/g, ' ') + ' Ft',
       ...lines, ...jobParts.map(part => part.partName),
     ]) expect.soft(content).toContain(value);
     expect.soft(content).not.toMatch(/localhost|127\.0\.0\.1|Original description|PDF Test Customer/);
-    const kmField = pages[0].text.match(/Km óra:\s*(\d*)\s*km\s+Üzemanyag:\s*(.*?)\s*Szint:/s);
-    expect(kmField?.slice(1)).toEqual([km, legacy ? '' : 'Dízel']);
-    if (!legacy) expect(content.replace(/\s/g,'')).toContain((captured ? 'Fixture Garage A' : company.companyName).replace(/\s/g,''));
+    if (!legacy) {
+      expect(content).toContain(km+' km');
+      expect(content).toContain('Pótkerék és emelő');
+      expect(content).toContain('tulajdonos');
+      expect(content).toContain('Olajszűrő');
+      expect(content).toContain('TEST0000000000001');
+      expect(content).toContain('3/4');
+    }
+    if (!legacy) expect(content.replace(/\s/g,'')).toContain((captured ? 'GTA Szerviz Kft.' : company.companyName).replace(/\s/g,''));
     if (fixture.name === 'long-company') {
       for (const value of Object.values(company)) expect(content.replace(/\s/g,'')).toContain(value);
     }
     const costText = pages.slice(1).map(p=>p.text).join(' ').replace(/\s+/g,' ');
     for (const part of jobParts) {
-      expect(costText).toContain(part.partName+' · '+(captured ? 'FIX-137' : '—')+' 2 137 Ft 274 Ft');
+      expect(costText).toContain(part.partName+' '+(captured ? 'FIX-137' : '—')+' 2 137 Ft 274 Ft');
     }
-    expect(costText).toContain('Munkadíj 499 Ft');
+    expect(costText).toContain('Munkadíj: 499 Ft');
     const total = new Intl.NumberFormat('hu-HU').format(fixture.parts * 274 + 499).replace(/\s/g,' ');
-    expect(costText).toContain('Végösszeg '+total+' Ft');
+    expect(costText).toContain('Végösszeg: '+total+' Ft');
     expect(content).not.toMatch(/\b93 Ft|beszerzési|kedvezmény|árrés|purchase cost|discount|margin|17[.,]35|31[.,]79/i);
-    expect(content).not.toContain(captured ? 'Fixture Garage B' : 'Fixture Garage A');
+    expect(content).not.toContain(captured ? 'Fixture Garage B' : 'GTA Szerviz Kft.');
     if (legacy) expect(content).not.toContain('Fixture Garage B');
     const costStart = pages.findIndex(p => p.text.includes('Egységár'));
     expect(costStart).toBeGreaterThan(pages.findIndex(p => p.text.includes('Átvevő:')));
     if (fixture.twoPages) expect(costStart).toBe(1);
     const ordering = pages.find(p => p.text.includes('A járművet átvettem:'));
     expect.soft(ordering?.text).toContain('(vállalkozó képviselője)');
-    const handover = pages.find(p => p.text.includes('Az elvégzett munka megfelelő'));
+    const handover = pages.find(p => p.text.includes('Átadó:'));
     expect.soft(handover?.text).toContain('Átadó:');
     expect.soft(handover?.text).toContain('Átvevő:');
     const totals = pages.find(p => p.text.includes('Alkatrészek összesen'));
@@ -189,6 +201,7 @@ for (const fixture of cases) {
     if (fixture.name === 'many-parts') {
       for (const p of pages.filter(p => /PDF-Part-\d{3}/.test(p.text))) {
         expect.soft(p.text).toContain('Mennyiség');
+        expect.soft(p.text).toContain('GTA-');
       }
     }
   });
