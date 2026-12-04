@@ -248,6 +248,14 @@ namespace CarServiceShop.Migrations
                     b.Property<int?>("AppointmentId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("CompanyHistory")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("HistoricalUnavailable");
+
+                    b.Property<string>("CompanySnapshot")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("Date")
                         .HasColumnType("TEXT");
 
@@ -260,6 +268,12 @@ namespace CarServiceShop.Migrations
 
                     b.Property<int>("LaborCost")
                         .HasColumnType("INTEGER");
+
+                    b.Property<int?>("OdometerKm")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PowertrainCode")
+                        .HasColumnType("TEXT");
 
                     b.Property<int>("VehicleId")
                         .HasColumnType("INTEGER");
@@ -362,6 +376,29 @@ namespace CarServiceShop.Migrations
                     b.ToTable("Vehicles");
                 });
 
+            modelBuilder.Entity("CarServiceShop.Security.WorkshopSession", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("AbsoluteUntil")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("IdleUntil")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IdleUntil");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("Sessions");
+                });
+
             modelBuilder.Entity("CarServiceShop.Models.Appointment", b =>
                 {
                     b.HasOne("CarServiceShop.Models.Vehicle", "Vehicle")
@@ -411,6 +448,17 @@ namespace CarServiceShop.Migrations
                         .IsRequired();
 
                     b.Navigation("Customer");
+                });
+
+            modelBuilder.Entity("CarServiceShop.Security.WorkshopSession", b =>
+                {
+                    b.HasOne("CarServiceShop.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("CarServiceShop.Models.Appointment", b =>
