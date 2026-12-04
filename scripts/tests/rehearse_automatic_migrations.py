@@ -23,6 +23,7 @@ def cmd(*args, **kwargs):
 def main():
     if os.geteuid() != 0:
         raise SystemExit("use sudo on a disposable Linux Docker runner")
+    os.umask(0o077)
     if cmd("docker", "ps", "-aq"):
         raise SystemExit("requires an empty disposable Docker daemon")
     with tempfile.TemporaryDirectory(dir="/var/tmp") as tmp, ExitStack() as stack:

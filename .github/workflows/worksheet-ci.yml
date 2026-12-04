@@ -28,8 +28,7 @@ jobs:
         working-directory: Frontend
       - name: Deployment, storage and Compose checks
         run: |
-          python -m unittest discover -s scripts/tests -p 'test_main_test_deploy.py'
-          python -m unittest discover -s scripts/tests -p 'test_ops_storage.py'
+          python -m unittest discover -s scripts/tests
           node scripts/tests/check-compose.mjs
       - name: Rehearse automatic TEST migrations on disposable Docker
         if: github.event_name == 'pull_request'
