@@ -311,6 +311,8 @@ class AppendedMigrationTests(unittest.TestCase):
                     mock(name)
                 mock("gate_operation_lock",return_value=nullcontext())
                 mock("run",side_effect=cmd)
+                (root/"docker-compose.test.yml").write_text("{}")
+                mock("validate_rendered_model")
                 mock("release_schema",return_value=[])
                 mock("read_continuous_policy",return_value=policy)
                 mock("check_release",return_value=(TREE,target))

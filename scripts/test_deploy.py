@@ -124,7 +124,7 @@ def preflight():
                "--env-file", str(ENV_FILE), "-f", str(frozen)]
     require("--wait" in run("docker", "compose", "up", "--help"), "Compose wait support required")
     model = json.loads(run(*compose, "config", "--format", "json", env={"APP_IMAGE_TAG":"preflight"}))
-    validate_model(model, "preflight")
+    validate_rendered_model(model, "preflight", raw)
     validate_network(model, json.loads(run("docker", "network", "inspect", "-f", "{{json .IPAM.Config}}", NETWORK)))
     current = containers()
     protect_storage()
@@ -152,6 +152,19 @@ def run(*args, env=None, stdin=None, timeout=120):
     result = subprocess.run(args, env=clean, stdin=stdin or subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout, check=True)
     return result.stdout.decode().strip()
+
+
+def validate_rendered_model(model, tag, authored):
+    # Compose omits false from a rendered bind object. Restore it only for binds
+    # whose corresponding authored options explicitly require false (Gate D contract).
+    sources = authored["services"]["backend"]["volumes"]
+    require(len(sources) == 2 and all(v.get("type") == "bind" and
+            v.get("bind", {}).get("create_host_path") is False for v in sources),
+            "authored TEST binds must prohibit path creation")
+    for volume in model["services"]["backend"].get("volumes", []):
+        if any(v["target"] == volume["target"] for v in sources) and isinstance(volume.get("bind"), dict):
+            volume["bind"].setdefault("create_host_path", False)
+    validate_model(model, tag)
 
 
 def validate_model(model, tag):
@@ -649,7 +662,7 @@ def deploy(sha, *, upgrade_digest=None):
         def dc(*args, timeout=120):
             return run(*compose,*args,env={"APP_IMAGE_TAG":tag},timeout=timeout)
         model = json.loads(dc("config","--format","json"))
-        validate_model(model,tag)
+        validate_rendered_model(model, tag, json.loads(frozen.read_text()))
         check_mount_layout()
         previous = containers()
         if manual:

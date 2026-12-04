@@ -53,6 +53,8 @@ def main():
         for name, service in model["services"].items():
             service.pop("build")
             service["image"] = project + "-" + name + ":${APP_IMAGE_TAG}"
+        for mount in model["services"]["backend"]["volumes"]:
+            mount["bind"] = {"create_host_path": False}
         # Never persist real credentials. The model contains only the generated fixture key.
         frozen.write_text(json.dumps(model))
         native = etc/"baseline/compose.json"
