@@ -32,3 +32,28 @@ class FrontTests(unittest.TestCase):
 
     def test_pdf(self):
         self.assertEqual(inspect_files([pdf()])["sources"], ["pdf-text"])
+
+    def test_grayscale_grid(self):
+        image = Image.new("L", (1000, 1500), 245)
+        draw = ImageDraw.Draw(image)
+        for i in range(7):
+            top = 140 + 35*i
+            draw.rectangle((180, top, 204 if i < 2 else 228, top+27), fill=70)
+        self.assertIsNone(anchor(image))
+        for x in (369, 558):
+            draw.rectangle((x, 315, x+48, 342), fill=70)
+        self.assertEqual(len(anchor(image)), 8)
+
+    def test_grid_conflict_and_missing_model(self):
+        rows = [dict.fromkeys(FIELDS, "") for _ in range(4)]
+        for row in rows:
+            row.update(capacityCm3="1800", year="2010", firstRegistration="2011.02.01.",
+                       engineIdentifier="TEST1234", powerKw="70 KW")
+        rows[0]["capacityCm3"] = "1600"
+        layout = (Image.new("L", (1000, 1500)), 1, 2, 3, 4, 5, 6, 7)
+        with patch("registration.read_rows", side_effect=rows):
+            result = review(layout, None, "eng", validate)
+        self.assertEqual(result["candidates"], {"year": ["2010"], "powerKw": ["70"],
+                                                "firstRegistration": ["2011-02-01"]})
+        for key in ("model", "capacityCm3", "vin", "engineIdentifier"):
+            self.assertIn(key, result["manualCheck"])

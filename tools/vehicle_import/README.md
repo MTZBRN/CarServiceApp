@@ -42,3 +42,10 @@ Az egyező olvasatok is tévedhetnek. Minden mezőt kézzel kell ellenőrizni.
 A year külön nyomtatott gyártási év. A sablon egyetlen elrendezésből
 indul ki, érzékeny a méretre, forgatásra és perspektívára. Ha nincs találat,
 az általános teljes képes OCR fut. A PDF útvonal nem használja ezt a sablont.
+
+Ha a színes címkesor nem azonosítható, a program a kontrasztos P.1–P.3
+sorra és a bal oldali jelölésekre is keres. Ezen a tartalék útvonalon
+négy OCR-olvasat készül két felbontásban. Ellentmondó érvényes értékek
+esetén a mező üres marad. A VIN és a P.5 itt mindig kézi ellenőrzést
+igényel, nem adunk rájuk jelöltet. Az üres D.3-at nem pótoljuk a D.2-ből.
+A képek és eredeti azonosítók nem részei a teszteknek.
