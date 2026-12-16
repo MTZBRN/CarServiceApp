@@ -132,6 +132,33 @@ def extract(data, lang="eng", psm=6):
     return result
 
 
+def inspect_files(documents, lang="eng", psm=6):
+    from registration import anchor, review
+    pages = []
+    results = []
+    for data in documents:
+        if not data.startswith(b"%PDF-"):
+            with Image.open(io.BytesIO(data), formats=["JPEG", "PNG", "WEBP"]) as img:
+                if img.width * img.height > 24000000:
+                    raise ValueError()
+                layout = anchor(ImageOps.exif_transpose(img))
+            if layout:
+                results.append(("hu-front", review(layout, run, lang, validate)))
+                continue
+        pages.extend(extract(data, lang, psm))
+    combined = parse(t for _, t in pages)
+    manual = set()
+    for source, result in results:
+        manual.update(result["manualCheck"])
+        for key, values in result["candidates"].items():
+            old = combined["candidates"].get(key, [])
+            combined["candidates"][key] = sorted(set(old + values))
+    combined["conflicts"] = sorted(k for k, v in combined["candidates"].items() if len(v) > 1)
+    combined["manualCheck"] = sorted(manual.union(combined["invalid"], combined["conflicts"]))
+    combined["sources"] = [s for s, _ in results + pages]
+    return combined
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("files", nargs="+", type=Path)
@@ -139,7 +166,7 @@ if __name__ == "__main__":
     cli.add_argument("--psm", type=int, choices=[6, 11], default=6)
     args = cli.parse_args()
     try:
-        pages = []
+        documents = []
         if len(args.files) > 2:
             raise ValueError()
         for path in args.files:
@@ -147,8 +174,8 @@ if __name__ == "__main__":
                 data = f.read(12_000_001)
             if len(data) > 12_000_000:
                 raise ValueError()
-            pages.extend(extract(data, args.lang, args.psm))
-        print(json.dumps({**parse(t for _, t in pages), "sources": [s for s, _ in pages]},
+            documents.append(data)
+        print(json.dumps(inspect_files(documents, args.lang, args.psm),
                          indent=2, ensure_ascii=False))
     except (ValueError, OSError, subprocess.SubprocessError, TypeError, Image.DecompressionBombError):
         sys.exit("Beolvasási hiba. Ellenőrizd a formátumot, méretet és a telepített eszközöket.")

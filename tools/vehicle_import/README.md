@@ -31,3 +31,14 @@ Minden jelöltet ellenőrizni kell, a formailag helyes VIN is hibás lehet.
 Az invalid mezők hibás formátumot, a conflicts eltérő jelölteket mutat.
 B nem az évjárat, P.5 nem feltétlenül motorkód, D.2 és D.3 külön marad.
 Hiányzó mezőből nem következtetünk. Ez nem feltöltési végpont.
+
+## Kísérleti magyar előlap
+
+További függőségek: NumPy és SciPy. A CLI álló fotón a bal oldali bordó
+jelölések ritmusát keresi. Találat esetén a hu-front útvonal csak a becsült
+műszaki mezőket olvassa, három kontrasztváltozattal, rögzített PSM 6 módban.
+A manualCheck lista a hiányzó vagy különösen bizonytalan mezőket jelzi.
+Az egyező olvasatok is tévedhetnek. Minden mezőt kézzel kell ellenőrizni.
+A year külön nyomtatott gyártási év. A sablon egyetlen elrendezésből
+indul ki, érzékeny a méretre, forgatásra és perspektívára. Ha nincs találat,
+az általános teljes képes OCR fut. A PDF útvonal nem használja ezt a sablont.
